@@ -1,6 +1,6 @@
 # Smart Lists
 
-Smart Lists is a collaborative PWA for everyday lists, currently focused on Slice 1: closed Google login with an email allowlist. The project-level implementation guidance lives in [`CLAUDE.md`](./CLAUDE.md); detailed product and architecture notes live under [`docs/`](./docs/).
+Smart Lists is a collaborative PWA for everyday lists, currently focused on Slice 1: closed Google login with an email allowlist. The project-level implementation guidance lives in [`AGENTS.md`](./AGENTS.md); detailed product and architecture notes live under [`docs/`](./docs/).
 
 ## Commands
 
