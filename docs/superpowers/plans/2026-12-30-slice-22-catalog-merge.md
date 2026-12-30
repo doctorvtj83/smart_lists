@@ -143,7 +143,7 @@ pool rows whose `quantity` or `checked` actually changed.
 `duplicateDefault` if that is non-null and `!unitsMatch(duplicateDefault, survivorFinalDefault)`,
 and null in every other case (Review Focus 2).
 
-- [ ] **Step 1: Write the failing tests** (`describe.each`/`it.each` tables)
+- [x] **Step 1: Write the failing tests** (`describe.each`/`it.each` tables)
 
 ```ts
 const row = (id: string, quantity: number | null, unit: string | null, checked = false, sortIndex = 1): MergeRow =>
@@ -226,21 +226,21 @@ describe("freezeDuplicateUnit", () => {
 });
 ```
 
-- [ ] **Step 2: Run and see them fail**
+- [x] **Step 2: Run and see them fail**
 
 Run: `npx vitest run src/lib/catalog/mergePlan.test.ts`
 Expected: FAIL. The module `./mergePlan` cannot be resolved.
 
-- [ ] **Step 3: Implement the three functions in `src/lib/catalog/mergePlan.ts`** as described
+- [x] **Step 3: Implement the three functions in `src/lib/catalog/mergePlan.ts`** as described
   above. The module stays free of Prisma imports, because the Slice 24 proposal card can preview
   an effect with it later.
 
-- [ ] **Step 4: Run and see them pass**
+- [x] **Step 4: Run and see them pass**
 
 Run: `npx vitest run src/lib/catalog/mergePlan.test.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/catalog/mergePlan.ts src/lib/catalog/mergePlan.test.ts
@@ -290,7 +290,7 @@ exceed 5 s for an article that is on many lists. P2028 still maps to 409.
    zero is a bug, so throw a plain `Error` there, not an ApiError. Then delete `fromId` and return
    the updated survivor.
 
-- [ ] **Step 1: Write the failing DB tests.** Fixture helpers follow `manage.test.ts`
+- [x] **Step 1: Write the failing DB tests.** Fixture helpers follow `manage.test.ts`
   (`makeArticle`, `makeList`, `addEntry` with quantity/unit/checked, `makeRecipe`, `addLine`).
   One `it` per line below, with these assertions:
 
@@ -330,21 +330,21 @@ exceed 5 s for an article that is on many lists. P2028 still maps to 409.
     rejected with `status: 409`. A rejected add is acceptable, a vanished one is not. The test runs
     the race 5 times, which is enough to exercise both orders without being slow.
 
-- [ ] **Step 2: Run and see them fail**
+- [x] **Step 2: Run and see them fail**
 
 Run: `npx vitest run src/lib/catalog/mergeArticles.test.ts`
 Expected: FAIL. `./mergeArticles` cannot be resolved.
 
-- [ ] **Step 3: Implement `mergeCatalogArticles`** as ordered above. Helpers take
+- [x] **Step 3: Implement `mergeCatalogArticles`** as ordered above. Helpers take
   `Prisma.TransactionClient`, not `PrismaClient` (the Slice 5 typing note). The P2034/P2028 → 409
   mapping mirrors `deleteCatalogArticle`'s catch block.
 
-- [ ] **Step 4: Run the file and then the whole suite**
+- [x] **Step 4: Run the file and then the whole suite**
 
 Run: `npx vitest run src/lib/catalog/mergeArticles.test.ts && npm test`
 Expected: PASS, and all existing tests stay green.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/catalog/mergeArticles.ts src/lib/catalog/mergeArticles.test.ts
@@ -399,7 +399,7 @@ UI behaviour. There is no handoff for this action, so it is built from the primi
 `` `${n} ${n === 1 ? labels.singular : labels.plural}` `` if `n > 0`, then `"Favorit"` if
 `isFavorite`. Nothing applies → `""`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // plural.test.ts
@@ -435,30 +435,30 @@ describe("formatMergeEffect", () => {
   *Zusammenführen mit…*, pick „Nudeln", confirm. The `editAction` mock receives FormData with
   `intent === "merge"`, `catalogItemId === milch.id` and `intoId === nudeln.id`.
 
-- [ ] **Step 2: Run and see them fail**
+- [x] **Step 2: Run and see them fail**
 
 Run: `npx vitest run src/lib/format/plural.test.ts "src/app/projects/[projectId]/katalog"`
 Expected: FAIL. `formatMergeEffect` and `./MergeArticleSheet` are missing, and the button is not
 found.
 
-- [ ] **Step 3: Implement** `formatMergeEffect`, `MergeArticleSheet`, the panel and browser wiring,
+- [x] **Step 3: Implement** `formatMergeEffect`, `MergeArticleSheet`, the panel and browser wiring,
   and the `merge` branch in `page.tsx`. The search input needs `font-size: 16px` in its CSS
   Module (the iOS zoom rule that `src/test/ios-input-zoom.test.ts` guards), and the candidate
   buttons need the touch-target minimum that `touch-targets.test.ts` checks.
 
-- [ ] **Step 4: Run the tests, the lint and the build**
+- [x] **Step 4: Run the tests, the lint and the build**
 
 Run: `npm test && npm run lint && npm run build`
 Expected: all pass, with no lint errors (the React Compiler rule included: no setState in an
 effect).
 
-- [ ] **Step 5: Signed-in UAT on dev** (AGENTS.md § Signed-in UAT, as `owner`). In „UAT-Projekt":
+- [x] **Step 5: Signed-in UAT on dev** (AGENTS.md § Signed-in UAT, as `owner`). In „UAT-Projekt":
   put „Quack 500 ml" and „Quark 1 l" on one list. Katalog → „Quack" → *Zusammenführen mit…* →
   „Quark" → confirm. Check that the list shows one „Quark 1,5 l" row and that the Katalog no
   longer lists „Quack". Then sign in as `member` and repeat with two fresh articles: members may
   merge. Report exactly what was and was not performed in the browser.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/lib/format/plural.ts src/lib/format/plural.test.ts "src/app/projects/[projectId]/katalog"
@@ -472,14 +472,14 @@ git commit -m "feat(katalog): Zusammenführen mit… merges a duplicate article"
 **Files:**
 - Create: `docs/implementation-reviews/slice-22-catalog-merge.md`
 
-- [ ] **Step 1: Write the review** with the five AGENTS.md sections. The most important lines to
+- [x] **Step 1: Write the review** with the five AGENTS.md sections. The most important lines to
   quote: the forced `checked: false` in `planListMerge`, the ledger `upsert` for removed rows, the
   `freezeDuplicateUnit` rule, the recipe refusal throw, and the Serializable transaction and its
   409 mapping. Under *Architecture contribution*, say that Slice 24's
   `propose_catalog_changes` `merge` card calls `mergeCatalogArticles` and `formatMergeEffect`
   unchanged.
 
-- [ ] **Step 2: Commit, push the branch and open a PR** (no migration, so the PR needs no
+- [x] **Step 2: Commit, push the branch and open a PR** (no migration, so the PR needs no
   migration section)
 
 ```bash
