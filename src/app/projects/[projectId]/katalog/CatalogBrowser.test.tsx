@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CatalogArticle } from "@/lib/catalog/manage";
 import { recipeLabels } from "@/lib/recipes/labels";
@@ -124,6 +124,26 @@ describe("CatalogBrowser", () => {
     const formData = editAction.mock.calls[0][1] as FormData;
     expect(formData.get("intent")).toBe("delete");
     expect(formData.get("catalogItemId")).toBe(milch.id);
+  });
+
+  it("dispatches the edit action with the merge intent and the target id", async () => {
+    const editAction = vi.fn(async (): Promise<CatalogFormState> => CATALOG_FORM_IDLE);
+    renderBrowser({ editAction });
+
+    await userEvent.click(screen.getByRole("button", { name: /Milch/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Zusammenführen mit…" }));
+    // The picker lists the OTHER articles only; the source itself is never a candidate.
+    // Scoped to the dialog: the Nudeln row of the list is still in the DOM behind the sheet.
+    const picker = screen.getByRole("dialog");
+    expect(within(picker).queryByRole("button", { name: /^Milch/ })).not.toBeInTheDocument();
+    await userEvent.click(within(picker).getByRole("button", { name: /Nudeln/ }));
+    await userEvent.click(screen.getByRole("button", { name: /verschwindet aus dem Katalog/ }));
+
+    expect(editAction).toHaveBeenCalledTimes(1);
+    const formData = editAction.mock.calls[0][1] as FormData;
+    expect(formData.get("intent")).toBe("merge");
+    expect(formData.get("catalogItemId")).toBe(milch.id);
+    expect(formData.get("intoId")).toBe(nudeln.id);
   });
 
   it("shows the create error next to the create field", async () => {

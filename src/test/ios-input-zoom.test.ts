@@ -80,6 +80,11 @@ const TEXT_INPUTS: Array<{ file: string; selector: string }> = [
     file: "src/app/projects/[projectId]/katalog/CatalogBrowser.module.css",
     selector: ".searchInput",
   },
+  // The merge picker's candidate search (Slice 22).
+  {
+    file: "src/app/projects/[projectId]/katalog/MergeArticleSheet.module.css",
+    selector: ".searchInput",
+  },
 ];
 
 // InlineEdit is the exception: its input declares `font: inherit` so the field

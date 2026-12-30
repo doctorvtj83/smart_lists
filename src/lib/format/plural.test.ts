@@ -5,6 +5,7 @@ import {
   formatArticleDefaults,
   formatArticleEnumeration,
   formatListCount,
+  formatMergeEffect,
   formatMemberCount,
   formatNewListLabel,
   formatNewListWithRecipesLabel,
@@ -231,5 +232,22 @@ describe("formatNewListWithRecipesLabel", () => {
 
   it("falls back to the empty-list wording at zero, exactly like formatNewListLabel", () => {
     expect(formatNewListWithRecipesLabel(0)).toBe("Leere Liste anlegen");
+  });
+});
+
+describe("formatMergeEffect", () => {
+  const labels = recipeLabels({ recipeLabelSingular: "Rezept", recipeLabelPlural: "Rezepte" });
+  it.each([
+    [{ usedInListCount: 3, usedInRecipeCount: 1, isFavorite: true }, "3 Listen, 1 Rezept, Favorit"],
+    [{ usedInListCount: 1, usedInRecipeCount: 2, isFavorite: false }, "1 Liste, 2 Rezepte"],
+    [{ usedInListCount: 0, usedInRecipeCount: 0, isFavorite: true }, "Favorit"],
+    [{ usedInListCount: 0, usedInRecipeCount: 0, isFavorite: false }, ""],
+  ])("%o → %s", (article, expected) => expect(formatMergeEffect(article, labels)).toBe(expected));
+
+  it("uses the project's own wording", () => {
+    const sets = recipeLabels({ recipeLabelSingular: "Set", recipeLabelPlural: "Sets" });
+    expect(
+      formatMergeEffect({ usedInListCount: 0, usedInRecipeCount: 2, isFavorite: false }, sets),
+    ).toBe("2 Sets");
   });
 });
