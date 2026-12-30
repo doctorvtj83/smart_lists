@@ -28,6 +28,9 @@ const milch: CatalogArticle = {
   name: "Milch",
 };
 
+// Renders the sheet open with Quark and Milch as candidates and returns the callback mocks, so each
+// test can assert what the user's choice sent upward (why: the sheet is purely presentational —
+// its only observable effects are the DOM and these two callbacks).
 function renderSheet(source: CatalogArticle = quack) {
   const props = {
     open: true,

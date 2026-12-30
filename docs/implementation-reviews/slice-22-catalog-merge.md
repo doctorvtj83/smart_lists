@@ -24,6 +24,7 @@ migration, so the migration gate does not apply.
 
 - `src/lib/catalog/mergePlan.ts` — `planListMerge`, `combineRecipeLines`, `freezeDuplicateUnit`.
 - `src/lib/catalog/mergeArticles.ts` — `mergeCatalogArticles` plus list/recipe helpers.
+- `src/lib/lists/operations.ts` — presence-merge branch now writes its target row (race fix).
 - `src/lib/format/plural.ts` — `formatMergeEffect` („3 Listen, 1 Rezept, Favorit").
 - `katalog/MergeArticleSheet.tsx` (+ CSS module) — two-step picker/confirmation sheet.
 - `katalog/CatalogEditPanel.tsx`, `CatalogBrowser.tsx`, `page.tsx` — wiring of the third intent.
@@ -66,12 +67,29 @@ A concurrent `add_item` either fails on the FK, or makes Postgres abort one side
 serialization failure that becomes a retryable 409 — an accepted add is never silently lost
 (Review Focus 5, tested over five race rounds).
 
+```ts
+await db.$transaction(async (tx) => {
+  await tx.listItem.update({ where: { id: target.id }, data: { updatedAt: new Date() } });
+  await tx.absorbedEntry.create({ data: { id: operation.itemId, …, quantity: 0 } });
+});
+```
+(`operations.ts`, presence-merge branch) Cross-review found that a presence add only INSERTS a
+ledger row (no FK on `targetItemId`), so it never conflicted with the merge's delete and the ledger
+row could dangle. The add now also writes its target row in the same transaction, giving the
+merge's Serializable delete something to conflict with. A deterministic test
+(`withMidTransactionHook`) forces the interleaving: a real presence add commits while the merge is
+open, and the merge must answer 409.
+
 ## 5. Architecture contribution
 
 This slice adds the first operation that rewrites the catalog's identity graph (lists, recipes,
 favourites, ledger) in one atomic step, on the same transaction pattern as `deleteCatalogArticle`.
 Slice 24's `propose_catalog_changes` `merge` card calls `mergeCatalogArticles` and
 `formatMergeEffect` unchanged; `mergePlan.ts` is Prisma-free so a preview can reuse it.
+
+Review fixes: ledger contributions recorded against a removed row are scaled by the same unit ratio
+as the row itself (500 ml → 0,5 l scales a recorded 200 ml to 0,2 l); the recipe null-unit
+limitation below is pinned by a regression test.
 
 Known limits: a survivor recipe line with no unit, whose article has no default, keeps meaning „no
 unit" in the data, but would inherit the duplicate's default if the survivor's default is filled from

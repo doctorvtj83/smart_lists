@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { getListDelta } from "@/lib/lists/delta";
 import { applyOperationDetailed } from "@/lib/lists/operations";
@@ -168,6 +168,32 @@ describe("mergeCatalogArticles — list entries", () => {
     expect(ledger.targetItemId).toBe(survivorRow.id);
   });
 
+  // A ledger contribution is expressed in the unit of the row it points at. When the removed row
+  // (ml) is absorbed into a row in another unit (l), the contribution must be converted with it,
+  // or a replay would compute „row total minus contribution" in mixed units.
+  it("converts ledger contributions into the target row's unit", async () => {
+    const quark = await makeArticle("Quark");
+    const quack = await makeArticle("Quack");
+    const list = await makeList("Einkauf");
+    await addEntry(list.id, quark.id, { quantity: 1, unit: "l", sortIndex: 1 });
+    // 500 ml, of which 200 ml came from an earlier merged add (the ledger row below).
+    const quackRow = await addEntry(list.id, quack.id, { quantity: 500, unit: "ml", sortIndex: 2 });
+    const earlier = await db.absorbedEntry.create({
+      data: { id: randomUUID(), listId: list.id, targetItemId: quackRow.id, quantity: 200 },
+    });
+    const presence = await db.absorbedEntry.create({
+      data: { id: randomUUID(), listId: list.id, targetItemId: quackRow.id, quantity: 0 },
+    });
+
+    await mergeCatalogArticles(db, { projectId, fromId: quack.id, intoId: quark.id });
+
+    const survivorRow = await db.listItem.findFirstOrThrow({ where: { listId: list.id } });
+    const ledger = await db.absorbedEntry.findUniqueOrThrow({ where: { id: earlier.id } });
+    expect(ledger).toMatchObject({ targetItemId: survivorRow.id, quantity: 0.2 });
+    // 0 is the presence discriminator and must stay 0.
+    expect((await db.absorbedEntry.findUniqueOrThrow({ where: { id: presence.id } })).quantity).toBe(0);
+  });
+
   it("resolves a replay of the removed row's add to the survivor row (Review Focus 1)", async () => {
     const quark = await makeArticle("Quark");
     const quack = await makeArticle("Quack");
@@ -275,6 +301,25 @@ describe("mergeCatalogArticles — recipes", () => {
   });
 });
 
+describe("mergeCatalogArticles — known limitation", () => {
+  // KNOWN LIMITATION (documented, not endorsed): a survivor line with NO unit inherits the
+  // article's default at apply time, and „no unit" cannot be frozen explicitly (null = inherit).
+  // When the survivor had no default and takes the duplicate's, such a line silently starts to
+  // mean „2 Becher". This test pins the behaviour so a future change is a conscious decision.
+  it("lets a unit-less survivor recipe line inherit a default filled from the duplicate", async () => {
+    const quark = await makeArticle("Quark"); // no default unit
+    const quack = await makeArticle("Quack", { unit: "Becher" });
+    const recipe = await makeRecipe("Dessert");
+    await addLine(recipe.id, quark.id, 2, null);
+
+    const survivor = await mergeCatalogArticles(db, { projectId, fromId: quack.id, intoId: quark.id });
+
+    const [line] = await db.recipeItem.findMany({ where: { recipeId: recipe.id } });
+    expect(line.unit).toBeNull(); // stored unit unchanged …
+    expect(survivor.defaultUnit).toBe("Becher"); // … but it now inherits this default
+  });
+});
+
 describe("mergeCatalogArticles — favourites and defaults", () => {
   it("makes the survivor a favourite when the duplicate was one", async () => {
     const quark = await makeArticle("Quark");
@@ -347,6 +392,83 @@ describe("mergeCatalogArticles — errors", () => {
 });
 
 describe("mergeCatalogArticles — concurrency", () => {
+  /**
+   * Wraps a client so that `hook` runs exactly once INSIDE the merge's transaction, after the
+   * transaction's snapshot exists (the first statement has run) and before the merge reads its
+   * list rows. This forces the interleaving „a concurrent add commits while the merge is open"
+   * deterministically, instead of hoping a Promise.all race lands there.
+   */
+  function withMidTransactionHook(client: PrismaClient, hook: () => Promise<void>): PrismaClient {
+    let fired = false;
+    const wrapTx = (tx: Prisma.TransactionClient): Prisma.TransactionClient =>
+      new Proxy(tx, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target);
+          if (prop !== "listItem") return value;
+          return new Proxy(value, {
+            get(model, method) {
+              const member = Reflect.get(model, method, model);
+              if (method !== "findMany") return typeof member === "function" ? member.bind(model) : member;
+              return async (...args: unknown[]) => {
+                if (!fired) {
+                  fired = true;
+                  await hook();
+                }
+                return (member as (...a: unknown[]) => unknown).apply(model, args);
+              };
+            },
+          });
+        },
+      });
+    return new Proxy(client, {
+      get(target, prop) {
+        if (prop !== "$transaction") {
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return (fn: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) =>
+          target.$transaction((tx) => fn(wrapTx(tx)), options);
+      },
+    }) as PrismaClient;
+  }
+
+  // Review Focus 5, presence variant. A presence add (no quantity) only INSERTS a ledger row
+  // pointing at the duplicate row — and targetItemId has no FK — so without the add also WRITING
+  // its target row, the merge's Serializable snapshot never conflicts and the ledger row would
+  // dangle at the deleted duplicate. Expected: the merge aborts with 409 and nothing dangles.
+  it("does not let a concurrent presence add dangle behind a committed merge", async () => {
+    const quark = await makeArticle("Quark");
+    const quack = await makeArticle("Quack");
+    const list = await makeList("Einkauf");
+    const quackRow = await addEntry(list.id, quack.id, { sortIndex: 1 }); // unquantified: presence-mergeable
+    const itemId = randomUUID();
+
+    const hooked = withMidTransactionHook(db, async () => {
+      // Real add path, run to completion on another connection while the merge is open.
+      await applyOperationDetailed(db, list, { op: "add_item", itemId, name: "Quack" });
+    });
+
+    await expect(
+      mergeCatalogArticles(hooked, { projectId, fromId: quack.id, intoId: quark.id }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    // The merge rolled back: the duplicate row is still there and the ledger row points at it.
+    expect(await db.listItem.findUnique({ where: { id: quackRow.id } })).not.toBeNull();
+    const ledger = await db.absorbedEntry.findUniqueOrThrow({ where: { id: itemId } });
+    expect(await db.listItem.findUnique({ where: { id: ledger.targetItemId } })).not.toBeNull();
+  });
+
+  it("makes a presence add write its target row, so a concurrent merge conflicts", async () => {
+    const quack = await makeArticle("Quack");
+    const list = await makeList("Einkauf");
+    const quackRow = await addEntry(list.id, quack.id, { sortIndex: 1 });
+
+    await applyOperationDetailed(db, list, { op: "add_item", itemId: randomUUID(), name: "Quack" });
+
+    const after = await db.listItem.findUniqueOrThrow({ where: { id: quackRow.id } });
+    expect(after.updatedAt.getTime()).toBeGreaterThan(quackRow.updatedAt.getTime());
+  });
+
   // Review Focus 5: a rejected add or a 409 merge is fine; an add that "succeeded" and then vanished
   // is not. Five rounds exercise both orders without making the suite slow.
   it("never silently loses a concurrent add (Review Focus 5)", async () => {

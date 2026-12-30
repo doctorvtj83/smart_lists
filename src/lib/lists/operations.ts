@@ -374,13 +374,26 @@ export async function applyOperationDetailed(
         // but do NOT invent a quantity — the row stays a bare wish. Contribution 0 is the replay
         // discriminator (see step 3); a real add cannot contribute 0 (assertValidQuantity).
         if (quantity === null) {
-          await db.absorbedEntry.create({
-            data: {
-              id: operation.itemId,
-              listId: list.id,
-              targetItemId: target.id,
-              quantity: 0,
-            },
+          // The ledger insert alone does not touch the target row, and AbsorbedEntry.targetItemId
+          // has no FK. A concurrent catalog MERGE (Slice 22) could therefore delete the target row
+          // and commit without any conflict, leaving this ledger row dangling at a row that no
+          // longer exists. Writing the target in the SAME transaction (bumping updatedAt, which
+          // also makes pollers refetch the row) gives the merge's Serializable delete something to
+          // conflict with: either this write finds the row already gone (the add fails loudly) or
+          // the merge aborts with a retryable 409. Never a silent loss.
+          await db.$transaction(async (tx) => {
+            await tx.listItem.update({
+              where: { id: target.id },
+              data: { updatedAt: new Date() },
+            });
+            await tx.absorbedEntry.create({
+              data: {
+                id: operation.itemId,
+                listId: list.id,
+                targetItemId: target.id,
+                quantity: 0,
+              },
+            });
           });
           await flowBackCatalogDefaults(db, catalogItem.id, {
             category: operation.category,

@@ -6,6 +6,7 @@ import {
   DEFAULT_RECIPE_LABEL_SINGULAR,
   recipeLabels,
 } from "@/lib/recipes/labels";
+import { round3 } from "@/lib/lists/merge";
 import { isUuid } from "@/lib/validate";
 import {
   combineRecipeLines,
@@ -142,6 +143,8 @@ async function mergeListEntries(
   });
   if (duplicateRows.length === 0) return;
 
+  // Lookup for the ledger conversion below: the removed row's own quantity gives the unit ratio.
+  const duplicateById = new Map(duplicateRows.map((r) => [r.id, r]));
   const listIds = [...new Set(duplicateRows.map((r) => r.listId))];
   // The survivor's rows on exactly those lists — the only ones that can absorb something.
   const survivorRows: ListRow[] = await tx.listItem.findMany({
@@ -179,6 +182,23 @@ async function mergeListEntries(
     //    re-creating the entry AND the „Quack" catalog article.
     for (const gone of plan.absorbed) {
       await tx.listItem.delete({ where: { id: gone.duplicateId } });
+      // Ledger quantities are expressed in the unit of the row they point at. The removed row's
+      // number was converted into the target's unit (contribution); the SAME ratio converts every
+      // earlier contribution recorded against it (500 ml → 0,5 l scales 200 ml to 0,2 l), so a
+      // replay's „row total minus contribution" stays in one unit. 0 (presence) is unit-free.
+      const removed = duplicateById.get(gone.duplicateId)!;
+      const ratio =
+        removed.quantity !== null && removed.quantity !== 0 ? gone.contribution / removed.quantity : 1;
+      if (ratio !== 1) {
+        const earlier = await tx.absorbedEntry.findMany({ where: { targetItemId: gone.duplicateId } });
+        for (const entry of earlier) {
+          if (entry.quantity === 0) continue;
+          await tx.absorbedEntry.update({
+            where: { id: entry.id },
+            data: { quantity: round3(entry.quantity * ratio) },
+          });
+        }
+      }
       await tx.absorbedEntry.updateMany({
         where: { targetItemId: gone.duplicateId },
         data: { targetItemId: gone.targetId },

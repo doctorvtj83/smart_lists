@@ -42,6 +42,14 @@ export function MergeArticleSheet(props: MergeArticleSheetProps) {
   return <MergeArticleSheetBody {...props} />;
 }
 
+/**
+ * The sheet's actual content, mounted fresh on every opening (see MergeArticleSheet's note).
+ *
+ * What: renders step 1 (searchable candidate picker) until a candidate is chosen, then step 2 (the
+ * danger confirmation). Why two steps here and not two components: they share one piece of state,
+ * `chosen`, and swapping which sheet is shown from it avoids lifting that state or syncing it with
+ * an effect.
+ */
 function MergeArticleSheetBody({
   onClose,
   source,

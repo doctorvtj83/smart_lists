@@ -78,6 +78,9 @@ describe("planListMerge", () => {
 });
 
 describe("combineRecipeLines", () => {
+  // Builds one side of a recipe-line collision. `effectiveUnit` defaults to the stored unit; pass it
+  // separately to model a line that stores null and INHERITS the article's default (why: the
+  // combine rule compares what a line MEANS, not what the column holds).
   const side = (quantity: number | null, storedUnit: string | null, effectiveUnit = storedUnit) => ({
     quantity,
     storedUnit,
