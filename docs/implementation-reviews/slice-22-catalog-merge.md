@@ -87,8 +87,11 @@ favourites, ledger) in one atomic step, on the same transaction pattern as `dele
 Slice 24's `propose_catalog_changes` `merge` card calls `mergeCatalogArticles` and
 `formatMergeEffect` unchanged; `mergePlan.ts` is Prisma-free so a preview can reuse it.
 
-Review fixes: ledger contributions recorded against a removed row are scaled by the same unit ratio
-as the row itself (500 ml → 0,5 l scales a recorded 200 ml to 0,2 l); the recipe null-unit
+Review fixes: ledger contributions recorded against a removed row are converted with the real unit
+factor (`scaleFactor`, from the unit definitions — a ratio of the rounded row quantities drifts, e.g.
+a row edited to 1,1 ml would turn 100 ml into 0,091 l). A quantified contribution that would round
+to 0 is clamped to 0,001, because replay reads 0 as a presence add. The presence-race tests now also
+cover the merge-first order and a fixture where the merge really deletes the target row; the recipe null-unit
 limitation below is pinned by a regression test.
 
 Known limits: a survivor recipe line with no unit, whose article has no default, keeps meaning „no

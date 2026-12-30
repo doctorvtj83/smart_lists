@@ -7,6 +7,7 @@ import {
   recipeLabels,
 } from "@/lib/recipes/labels";
 import { round3 } from "@/lib/lists/merge";
+import { scaleFactor } from "@/lib/units/scale";
 import { isUuid } from "@/lib/validate";
 import {
   combineRecipeLines,
@@ -143,7 +144,7 @@ async function mergeListEntries(
   });
   if (duplicateRows.length === 0) return;
 
-  // Lookup for the ledger conversion below: the removed row's own quantity gives the unit ratio.
+  // Lookup for the ledger conversion below: the removed row's own unit is the conversion's source.
   const duplicateById = new Map(duplicateRows.map((r) => [r.id, r]));
   const listIds = [...new Set(duplicateRows.map((r) => r.listId))];
   // The survivor's rows on exactly those lists — the only ones that can absorb something.
@@ -151,6 +152,10 @@ async function mergeListEntries(
     where: { catalogItemId: intoId, listId: { in: listIds } },
     select: { id: true, listId: true, quantity: true, unit: true, checked: true, sortIndex: true },
   });
+
+  // Every row that can be an absorption target (survivor rows or earlier-repointed duplicates), so
+  // the ledger conversion can look up the TARGET's unit as well.
+  const rowById = new Map([...survivorRows, ...duplicateRows].map((r) => [r.id, r]));
 
   for (const listId of listIds) {
     const plan = planListMerge(
@@ -182,21 +187,23 @@ async function mergeListEntries(
     //    re-creating the entry AND the „Quack" catalog article.
     for (const gone of plan.absorbed) {
       await tx.listItem.delete({ where: { id: gone.duplicateId } });
-      // Ledger quantities are expressed in the unit of the row they point at. The removed row's
-      // number was converted into the target's unit (contribution); the SAME ratio converts every
-      // earlier contribution recorded against it (500 ml → 0,5 l scales 200 ml to 0,2 l), so a
-      // replay's „row total minus contribution" stays in one unit. 0 (presence) is unit-free.
+      // Ledger quantities are expressed in the unit of the row they point at. When the removed row
+      // is absorbed into a row in another unit, every earlier contribution recorded against it must
+      // be converted too, or a replay's „row total minus contribution" mixes units. The factor
+      // comes from the unit DEFINITIONS (scaleFactor), never from the rounded row quantities: a
+      // ratio of two rounded numbers drifts (a row edited to 1,1 ml would turn 100 ml into 0,091 l).
       const removed = duplicateById.get(gone.duplicateId)!;
-      const ratio =
-        removed.quantity !== null && removed.quantity !== 0 ? gone.contribution / removed.quantity : 1;
-      if (ratio !== 1) {
+      const target = rowById.get(gone.targetId)!;
+      const factor = scaleFactor(removed.unit, target.unit) ?? 1;
+      if (factor !== 1) {
         const earlier = await tx.absorbedEntry.findMany({ where: { targetItemId: gone.duplicateId } });
         for (const entry of earlier) {
+          // 0 is the presence discriminator (replay treats it as „no number") — unit-free, untouched.
           if (entry.quantity === 0) continue;
-          await tx.absorbedEntry.update({
-            where: { id: entry.id },
-            data: { quantity: round3(entry.quantity * ratio) },
-          });
+          // A QUANTIFIED contribution must never collapse to 0, or replay would misread it as a
+          // presence add: clamp to the smallest representable amount (round3's resolution).
+          const converted = Math.max(round3(entry.quantity * factor), 0.001);
+          await tx.absorbedEntry.update({ where: { id: entry.id }, data: { quantity: converted } });
         }
       }
       await tx.absorbedEntry.updateMany({

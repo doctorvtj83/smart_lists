@@ -194,6 +194,41 @@ describe("mergeCatalogArticles — list entries", () => {
     expect((await db.absorbedEntry.findUniqueOrThrow({ where: { id: presence.id } })).quantity).toBe(0);
   });
 
+  // Rounding boundary 1: 0,2 ml scaled to litres is 0,0002 → rounds to 0, which replay would read
+  // as a presence add. A quantified contribution must stay non-zero.
+  it("never collapses a tiny quantified ledger contribution to the presence value 0", async () => {
+    const quark = await makeArticle("Quark");
+    const quack = await makeArticle("Quack");
+    const list = await makeList("Einkauf");
+    await addEntry(list.id, quark.id, { quantity: 1, unit: "l", sortIndex: 1 });
+    const quackRow = await addEntry(list.id, quack.id, { quantity: 500, unit: "ml", sortIndex: 2 });
+    const tiny = await db.absorbedEntry.create({
+      data: { id: randomUUID(), listId: list.id, targetItemId: quackRow.id, quantity: 0.2 },
+    });
+
+    await mergeCatalogArticles(db, { projectId, fromId: quack.id, intoId: quark.id });
+
+    expect((await db.absorbedEntry.findUniqueOrThrow({ where: { id: tiny.id } })).quantity).toBe(0.001);
+  });
+
+  // Rounding boundary 2: the factor must come from the unit definitions. A removed row that was
+  // edited down to 1,1 ml contributes a rounded 0,001 l; a ratio taken from those two numbers would
+  // turn an earlier 100 ml into 0,091 l instead of 0,1 l.
+  it("converts ledger contributions with the real unit factor, not the rounded row ratio", async () => {
+    const quark = await makeArticle("Quark");
+    const quack = await makeArticle("Quack");
+    const list = await makeList("Einkauf");
+    await addEntry(list.id, quark.id, { quantity: 1, unit: "l", sortIndex: 1 });
+    const quackRow = await addEntry(list.id, quack.id, { quantity: 1.1, unit: "ml", sortIndex: 2 });
+    const earlier = await db.absorbedEntry.create({
+      data: { id: randomUUID(), listId: list.id, targetItemId: quackRow.id, quantity: 100 },
+    });
+
+    await mergeCatalogArticles(db, { projectId, fromId: quack.id, intoId: quark.id });
+
+    expect((await db.absorbedEntry.findUniqueOrThrow({ where: { id: earlier.id } })).quantity).toBe(0.1);
+  });
+
   it("resolves a replay of the removed row's add to the survivor row (Review Focus 1)", async () => {
     const quark = await makeArticle("Quark");
     const quack = await makeArticle("Quack");
@@ -440,7 +475,10 @@ describe("mergeCatalogArticles — concurrency", () => {
     const quark = await makeArticle("Quark");
     const quack = await makeArticle("Quack");
     const list = await makeList("Einkauf");
-    const quackRow = await addEntry(list.id, quack.id, { sortIndex: 1 }); // unquantified: presence-mergeable
+    // Both rows unquantified, so the merge would COMBINE (delete the Quack row), not just repoint:
+    // the dangling-ledger hazard only exists when the target row is deleted.
+    await addEntry(list.id, quark.id, { sortIndex: 1 });
+    const quackRow = await addEntry(list.id, quack.id, { sortIndex: 2 });
     const itemId = randomUUID();
 
     const hooked = withMidTransactionHook(db, async () => {
@@ -458,10 +496,61 @@ describe("mergeCatalogArticles — concurrency", () => {
     expect(await db.listItem.findUnique({ where: { id: ledger.targetItemId } })).not.toBeNull();
   });
 
+  // The opposite order, deterministic: the add has already READ its target (the Quack row) when the
+  // merge runs to completion and deletes it. The add's own write then finds no row and fails — it
+  // must not leave a ledger row pointing at the deleted row.
+  it("rejects a presence add whose target a merge removed first, leaving no dangling ledger row", async () => {
+    const quark = await makeArticle("Quark");
+    const quack = await makeArticle("Quack");
+    const list = await makeList("Einkauf");
+    await addEntry(list.id, quark.id, { sortIndex: 1 });
+    const quackRow = await addEntry(list.id, quack.id, { sortIndex: 2 });
+    const itemId = randomUUID();
+
+    // Runs the merge right after the add's target lookup returned, before the add writes.
+    let fired = false;
+    const addClient = new Proxy(db, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (prop !== "listItem") return typeof value === "function" ? value.bind(target) : value;
+        return new Proxy(value, {
+          get(model, method) {
+            const member = Reflect.get(model, method, model);
+            if (method !== "findMany") return typeof member === "function" ? member.bind(model) : member;
+            return async (...args: unknown[]) => {
+              const rows = await (member as (...a: unknown[]) => Promise<unknown>).apply(model, args);
+              if (!fired) {
+                fired = true;
+                await mergeCatalogArticles(db, { projectId, fromId: quack.id, intoId: quark.id });
+              }
+              return rows;
+            };
+          },
+        });
+      },
+    }) as PrismaClient;
+
+    await expect(
+      applyOperationDetailed(addClient, list, { op: "add_item", itemId, name: "Quack" }),
+    ).rejects.toBeDefined();
+
+    expect(fired).toBe(true);
+    expect(await db.listItem.findUnique({ where: { id: quackRow.id } })).toBeNull(); // merge committed
+    expect(await db.absorbedEntry.findUnique({ where: { id: itemId } })).toBeNull(); // nothing dangles
+  });
+
   it("makes a presence add write its target row, so a concurrent merge conflicts", async () => {
     const quack = await makeArticle("Quack");
     const list = await makeList("Einkauf");
-    const quackRow = await addEntry(list.id, quack.id, { sortIndex: 1 });
+    // Seeded with an explicitly OLD updatedAt so the assertion never depends on wall-clock elapse.
+    const quackRow = await db.listItem.create({
+      data: {
+        listId: list.id,
+        catalogItemId: quack.id,
+        sortIndex: 1,
+        updatedAt: new Date(Date.now() - 60_000),
+      },
+    });
 
     await applyOperationDetailed(db, list, { op: "add_item", itemId: randomUUID(), name: "Quack" });
 

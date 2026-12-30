@@ -53,6 +53,22 @@ export function sameScaleGroup(
 }
 
 /**
+ * The multiplier that turns a quantity in `from` into the same measure in `to` (ml → l = 0.001),
+ * straight from the unit definitions, or null when the units are not convertible.
+ *
+ * Why it exists next to convertQuantity: convertQuantity ROUNDS its result, so a ratio derived from
+ * two rounded quantities drifts (Slice 22's ledger rescaling hit exactly that). This returns the
+ * exact factor. Spellings of one canonical unit („Liter“, „l“) give 1.
+ */
+export function scaleFactor(from: string | null, to: string | null): number | null {
+  if (canonicalUnit(from) === canonicalUnit(to)) return 1;
+  const fromEntry = scaleEntry(from);
+  const toEntry = scaleEntry(to);
+  if (!fromEntry || !toEntry || fromEntry.group !== toEntry.group) return null;
+  return fromEntry.factor / toEntry.factor;
+}
+
+/**
  * Converts a quantity from one unit to another within the same scale group.
  *
  * Returns null when units differ in group, either unit is unknown/non-scalable, or the

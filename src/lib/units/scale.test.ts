@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { convertQuantity, sameScaleGroup, scaleToDefault } from "./scale";
+import { convertQuantity, sameScaleGroup, scaleFactor, scaleToDefault } from "./scale";
 
 describe("convertQuantity", () => {
   it.each([
@@ -59,5 +59,21 @@ describe("scaleToDefault", () => {
     expect(scaleToDefault(2, "Flasche", "l")).toBeNull(); // other group
     expect(scaleToDefault(2, undefined, "l")).toBeNull(); // inherit path, step 5 handles it
     expect(scaleToDefault(0.4, "g", "kg")).toBeNull(); // rounds to zero
+  });
+});
+
+describe("scaleFactor", () => {
+  it.each([
+    ["ml", "l", 0.001],
+    ["l", "ml", 1000],
+    ["Liter", "l", 1],
+    ["kg", "Pfund", 2],
+    [null, null, 1],
+  ])("%s → %s = %s", (from, to, expected) => {
+    expect(scaleFactor(from, to)).toBe(expected);
+  });
+  it("is null across groups or for non-scalable units", () => {
+    expect(scaleFactor("ml", "g")).toBeNull();
+    expect(scaleFactor("Becher", "l")).toBeNull();
   });
 });
