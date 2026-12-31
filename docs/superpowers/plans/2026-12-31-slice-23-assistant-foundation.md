@@ -11,8 +11,8 @@ a scripted `FakeLlm`, eight coarse read tools (`tools/`) that call the existing 
 process, pure history shaping (`history/`: request validation, markers, chunked trimming, device
 storage), the system prompt and the tool-calling loop. One route, `POST /api/projects/[projectId]/agent`,
 is a thin adapter over `handleAgentTurn`. The client screen `/projects/[projectId]/assistent` holds
-the conversation in `localStorage` and sends it back each turn. The model is configuration, and the
-feature disappears (nav hidden, route 404) when it is not configured.
+the conversation in `localStorage` and sends it back each turn. The model id is a code constant, and the
+feature disappears (nav hidden, route 404) when the API key is not set.
 
 **Tech Stack:** Next.js 16 App Router (Route Handler, Server Component page, client chat), TypeScript,
 the `openai` npm package against OpenRouter's Chat Completions API, Prisma/Neon, Vitest + Testing Library.
@@ -30,12 +30,14 @@ Proposal tools, cards and `/agent/apply` are Slice 24. Photo is Slice 25 and voi
   `AGENT_REASONING_EFFORT = "low"`, `LLM_TIMEOUT_MS = 30_000`. Request caps: `MAX_USER_MESSAGE_CHARS = 4_000`,
   `MAX_HISTORY_MESSAGES = 300`, `MAX_HISTORY_CONTENT_CHARS = 50_000` (per message), `MAX_REQUEST_BYTES = 512 * 1024`,
   `MAX_DISPLAY_MESSAGES = 200`, `RECENT_LISTS_DEFAULT = 5`, `RECENT_LISTS_MAX = 10`.
-- Env vars: `OPENROUTER_APP_API_KEY` and `AGENT_MODEL`. The feature is **available only when both are
-  non-blank**. Otherwise the nav entry is hidden, the page is `notFound()` and the route answers 404.
-  Both go into `.env.example` without values, with a comment that they come from the runner environment / Vercel.
-- The model id is `AGENT_MODEL`, never a code constant. The owner chose **`mistralai/mistral-5-nano`**
-  (2026-12-31; spec §2.2). OpenRouter lists it with `tools`, `parallel_tool_calls`, `reasoning`,
-  text + image input, a 1 M context and cache-read pricing.
+- One env var: `OPENROUTER_APP_API_KEY`. The feature is **available only when it is non-blank**.
+  Otherwise the nav entry is hidden, the page is `notFound()` and the route answers 404. It goes into
+  `.env.example` without a value, with a comment that it comes from the runner environment / Vercel.
+  The runner already writes it into `.env`, so the runner config needs no change.
+- The model is a **code constant**, `AGENT_MODEL = "mistralai/mistral-5-nano"` in `config.ts`, not an
+  env var (spec A5 and §2.2, revised 2026-12-31). Its comment says why: the prompt and the limits are
+  calibrated for this model, so they change together. OpenRouter lists it with `tools`,
+  `parallel_tool_calls`, `reasoning`, text + image input, a 1 M context and cache-read pricing.
 - OpenRouter base URL `https://openrouter.ai/api/v1`. Every request sends `provider: { data_collection: "deny" }`.
 - The tool handler context `{ projectId, userId }` comes from the **session and the URL**, never from
   the model's arguments. Membership is re-checked before **every** tool call.
@@ -140,10 +142,10 @@ scripts/agent-spike.ts, docs/agent/slice-23-spike.md                            
   export class LlmUnavailableError extends Error {} // provider down, timeout, non-2xx
   ```
   Image parts are deliberately absent. Slice 25 widens `user.content`.
-- Produces (`config.ts`): every constant from Global Constraints, plus
+- Produces (`config.ts`): every constant from Global Constraints including `AGENT_MODEL`, plus
   `export interface AgentEnv { apiKey: string; model: string }`,
-  `readAgentEnv(env: Record<string, string | undefined> = process.env): AgentEnv | null`,
-  `isAgentConfigured(env = process.env): boolean`.
+  `readAgentEnv(env: Record<string, string | undefined> = process.env): AgentEnv | null`
+  (`model` is always `AGENT_MODEL`), and `isAgentConfigured(env = process.env): boolean`.
 - Produces (`llm/fake.ts`): `class FakeLlm implements Llm` with `constructor(script: Array<LlmResponse | Error | ((req: LlmRequest) => LlmResponse)>)`,
   `readonly requests: LlmRequest[]` (structuredClone of each request),
   `fakeText(text: string, usage?: Partial<Usage>): LlmResponse`,
@@ -154,19 +156,19 @@ scripts/agent-spike.ts, docs/agent/slice-23-spike.md                            
 
 ```ts
 describe("readAgentEnv", () => {
-  it("returns key and model when both are set", () => {
-    expect(readAgentEnv({ OPENROUTER_APP_API_KEY: "k", AGENT_MODEL: "mistralai/mistral-5-nano" }))
-      .toEqual({ apiKey: "k", model: "mistralai/mistral-5-nano" });
+  it("returns the key and the code-constant model", () => {
+    expect(readAgentEnv({ OPENROUTER_APP_API_KEY: "k" })).toEqual({ apiKey: "k", model: "mistralai/mistral-5-nano" });
+    expect(isAgentConfigured({ OPENROUTER_APP_API_KEY: "k" })).toBe(true);
   });
-  it("is null when either is missing or blank", () => {
-    for (const env of [{}, { OPENROUTER_APP_API_KEY: "k" }, { AGENT_MODEL: "m" },
-                       { OPENROUTER_APP_API_KEY: " ", AGENT_MODEL: "m" }]) {
+  it("is null when the key is missing or blank", () => {
+    for (const env of [{}, { OPENROUTER_APP_API_KEY: "" }, { OPENROUTER_APP_API_KEY: " \n" }]) {
       expect(readAgentEnv(env)).toBeNull();
       expect(isAgentConfigured(env)).toBe(false);
     }
   });
-  it("trims surrounding whitespace", () => {
-    expect(readAgentEnv({ OPENROUTER_APP_API_KEY: " k ", AGENT_MODEL: " m\n" })).toEqual({ apiKey: "k", model: "m" });
+  it("trims the key and ignores an AGENT_MODEL env var", () => {
+    expect(readAgentEnv({ OPENROUTER_APP_API_KEY: " k ", AGENT_MODEL: "other/model" }))
+      .toEqual({ apiKey: "k", model: "mistralai/mistral-5-nano" });
   });
 });
 it("pins the spec's fixed start values", () => {
@@ -181,7 +183,7 @@ describe("FakeLlm", () => {
 ```
 
 - [ ] **Step 2: Run** `npx vitest run src/lib/agent/config.test.ts src/lib/agent/llm/fake.test.ts`. Expected: FAIL (modules missing).
-- [ ] **Step 3: Implement the three files.** `readAgentEnv` trims both values and returns null if either is empty.
+- [ ] **Step 3: Implement the three files.** `readAgentEnv` trims the key and returns null if it is empty.
 - [ ] **Step 4: Run the same command.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(agent): config, provider port and FakeLlm`.
 
@@ -260,10 +262,9 @@ It costs real (small) money.
 - Consumes: `createOpenRouterLlm`, `readAgentEnv`.
 
 - [ ] **Step 1: Check the prerequisites.** The owner confirmed on 2026-12-31 that the key has a
-  credit limit. `AGENT_MODEL` comes from the runner environment (see the runner-config note in
-  Task 12). If it is not there yet, pass `AGENT_MODEL=mistralai/mistral-5-nano` inline. Vercel is set
-  by the owner at deployment (Task 12).
-- [ ] **Step 2: Write `scripts/agent-spike.ts`** (run: `AGENT_MODEL=<id> npx tsx scripts/agent-spike.ts`).
+  credit limit. The key is in the runner environment and `.env`. The model comes from
+  `config.ts`. Vercel is set by the owner at deployment (Task 12).
+- [ ] **Step 2: Write `scripts/agent-spike.ts`** (run: `npx tsx scripts/agent-spike.ts`; reads the key via `readAgentEnv`).
   It prints one line per check, `PASS|FAIL <check>: <detail>`. It never prints the key. Checks:
   (a) `GET https://openrouter.ai/api/v1/models` lists the id with `"tools"` in `supported_parameters`
   and `"image"` in `architecture.input_modalities`;
@@ -872,10 +873,9 @@ it("hides „Assistent“ when it is not configured", () => {
 - Create: `docs/implementation-reviews/slice-23-assistant-foundation.md`
 - Modify: `docs/superpowers/plans/2026-06-04-smart-lists-projektplan-meta.md` (status row 23 and progress-log
   entry; add row 22 too if it is still missing), this plan (tick the boxes), `AGENTS.md` (one line under
-  *Environment variables* naming `OPENROUTER_APP_API_KEY` / `AGENT_MODEL` and that the assistant is hidden without them)
+  *Environment variables* naming `OPENROUTER_APP_API_KEY`, that the assistant is hidden without it, and that the model is `AGENT_MODEL` in `src/lib/agent/config.ts`)
 
-- [ ] **Step 1: Signed-in UAT on dev** (AGENTS.md *Signed-in UAT*, with `AGENT_MODEL` set for
-  `npm run dev`) as `owner`:
+- [ ] **Step 1: Signed-in UAT on dev** (AGENTS.md *Signed-in UAT*) as `owner`:
   (a) „Assistent" appears in the drawer below Katalog;
   (b) the empty chat shows the composer only;
   (c) „Was steht auf meinen offenen Listen?" gets a German answer naming the real lists;
@@ -887,15 +887,15 @@ it("hides „Assistent“ when it is not configured", () => {
   (h) *Abmelden*, sign in again: the chat is gone;
   (i) the dev-server log shows `agent_turn` lines with token counts (note `cachedTokens` on the second
   turn) and no message text;
-  (j) with `AGENT_MODEL` unset and the server restarted, the nav entry is gone and `/projects/<id>/assistent` is 404.
+  (j) with the server restarted as `OPENROUTER_APP_API_KEY= npm run dev` (blank overrides `.env`), the nav entry is gone and `/projects/<id>/assistent` is 404.
   Then as `member`: (c) once. Report honestly which checks were performed.
 - [ ] **Step 2: Write the implementation review** (the five AGENTS.md sections). Include the measured
   token usage per turn from (i) as the first calibration data for §6.4.
 - [ ] **Step 3: Update the meta plan and AGENTS.md**, then commit `docs: slice 23 implementation review`.
 - [ ] **Step 4: Open the PR** (never merge). Its description notes that there is no migration and
-  that the owner must set `OPENROUTER_APP_API_KEY` and `AGENT_MODEL=mistralai/mistral-5-nano` in
-  Vercel production before the feature appears there.
+  that the owner must set `OPENROUTER_APP_API_KEY` in Vercel
+  production before the feature appears there.
 - [ ] **Step 5: Direct the owner through the Vercel step** before they merge. Give them the exact
-  steps in the chat (Vercel → project → Settings → Environment Variables → add both for
+  steps in the chat (Vercel → project → Settings → Environment Variables → add the key for
   *Production*; the agent never runs `vercel env`). After the merge, run the AGENTS.md post-merge
   check. Ask the owner to confirm the nav entry appears on production (signing in there needs their Google account).

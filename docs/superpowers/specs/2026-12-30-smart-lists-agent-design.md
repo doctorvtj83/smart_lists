@@ -38,7 +38,7 @@ articles and which the Katalog screen gets as a manual action.
 | A2 | **Propose, then confirm.** Read tools run freely. No tool writes. Every change is a proposal card the user applies with *Übernehmen*. |
 | A3 | **No server-side conversation storage.** The conversation lives on the device (§6). The assistant's "memory" is the project data, which it reads fresh every turn. |
 | A4 | The device keeps the conversation for **12 hours without activity**, then discards it. *Neuer Chat* and sign-out discard it at once. |
-| A5 | **Provider: OpenRouter** (OpenAI-compatible Chat Completions), behind our own small provider port. The model is configuration, not code. |
+| A5 | **Provider: OpenRouter** (OpenAI-compatible Chat Completions), behind our own small provider port. The model id is a reviewed constant in `config.ts`, changed together with the limits calibrated for it (revised 2026-12-31). |
 | A6 | Images are message attachments, **one per message**, downscaled on the device. After the turn an image is replaced in the history by a short text marker. |
 | A7 | Voice is **speech-to-text into the composer's text field**; the user sees and can correct the text before sending. The model never receives audio. |
 | A8 | A recipe stays "a set of articles" (recipes design). A recipe from a photo becomes a name plus lines **scaled to one unit** of the recipe — no instructions, no image, no servings. |
@@ -111,15 +111,19 @@ interface Llm {
 | Variable | Where | Purpose |
 |---|---|---|
 | `OPENROUTER_APP_API_KEY` | Runner environment (dev), Vercel env vars (production) | The app's OpenRouter key. Server-only; never reaches the browser. |
-| `AGENT_MODEL` | Same | OpenRouter model id. Must support **tool calling** and **image input**. |
 | `TRANSCRIBE_MODEL` | Same, only if Slice 26 chooses server transcription | Model for speech-to-text. |
 
-Both names are added to `.env.example` **without values**, with a comment that they come from the
+The key is added to `.env.example` **without a value**, with a comment that it comes from the
 runner environment / Vercel — documentation only. The assistant is **available only when
-`OPENROUTER_APP_API_KEY` and `AGENT_MODEL` are set**; otherwise the nav entry is hidden and the
-route answers 404. A preview deployment without a key therefore shows no broken screen.
+`OPENROUTER_APP_API_KEY` is set**; otherwise the nav entry is hidden and the route answers 404.
+A preview deployment without a key therefore shows no broken screen.
 
-The starting model is **`mistralai/mistral-5-nano`** (owner's choice, 2026-12-31). OpenRouter's
+The model is **`AGENT_MODEL = "mistralai/mistral-5-nano"`** in `src/lib/agent/config.ts` (owner's
+choice, 2026-12-31). It is code, not an environment variable, because the system prompt,
+`MAX_OUTPUT_TOKENS`, the token budget and the reasoning setting are calibrated for one model: a
+model change is a reviewed one-line change that travels with those values. Changing an env var in
+Vercel would need a redeploy anyway and could silently break that calibration. Only one model is
+needed for all environments. The provider port keeps the design model-independent. OpenRouter's
 model list shows it with tools, parallel tool calls, text + image input and cache-read pricing;
 the Slice 23 spike confirms tool calling, caching and `data_collection` against the real API. The
 design depends on capabilities, not on a model.
@@ -420,8 +424,8 @@ None of the slices needs a database migration.
 | **26 — Voice input** | Spike: Web Speech API in the iOS PWA vs. server transcription via OpenRouter (incl. AAC/MP4). Mic button filling the text field | 23 |
 
 **Owner prerequisites before Slice 23:** a credit limit on the key in the OpenRouter dashboard;
-`OPENROUTER_APP_API_KEY` and `AGENT_MODEL` in the Vercel production environment variables (the
-runner cannot change Vercel env vars).
+`OPENROUTER_APP_API_KEY` in the Vercel production environment variables (the runner cannot change
+Vercel env vars).
 
 Each slice ends with its implementation review in `docs/implementation-reviews/`.
 
