@@ -229,10 +229,44 @@ describe("update_item", () => {
     expect(afterQuantity).toMatchObject({ quantity: 2, unit: null });
   });
 
+  // Final review, Important 2: the Q5 decision must not rest on a STALE read. Scenario: B's
+  // `unit → "g"` loads the row while it still has a quantity; A's `quantity → null` (Q4) commits in
+  // between; B's write must not land a unit on the now quantity-less row. The interleaving is forced
+  // with a query extension that runs A's write right after B's findFirst returns.
+  it("does not store a unit when the quantity was cleared after the row was read", async () => {
+    const milk = await addMilk(); // 1 l
+    const racing = db.$extends({
+      query: {
+        listItem: {
+          async findFirst({ args, query }) {
+            const row = await query(args);
+            // A's concurrent clear, committed between B's read and B's write.
+            await db.listItem.update({ where: { id: milk.id }, data: { quantity: null, unit: null } });
+            return row;
+          },
+        },
+      },
+    }) as unknown as PrismaClient; // the extended client has the same delegate surface for this op
+
+    const row = (await applyOperation(racing, list, {
+      op: "update_item",
+      itemId: milk.id,
+      field: "unit",
+      value: "g",
+    }))!;
+
+    expect(row).toMatchObject({ quantity: null, unit: null });
+    const stored = await db.listItem.findUniqueOrThrow({ where: { id: milk.id } });
+    expect(stored).toMatchObject({ quantity: null, unit: null });
+  });
+
   it("a unit on a quantified row is stored as before", async () => {
     const milk = await addMilk(); // 1 l
     const row = await update(milk.id, "unit", "ml");
     expect(row.unit).toBe("ml");
+    // The unit path writes via a conditional updateMany; it must still bump the LWW/sync timestamp,
+    // or pollers on other devices would never see the change.
+    expect(row.updatedAt.getTime()).toBeGreaterThan(milk.updatedAt.getTime());
   });
 
   it("updates a single field and bumps updatedAt (the LWW timestamp)", async () => {

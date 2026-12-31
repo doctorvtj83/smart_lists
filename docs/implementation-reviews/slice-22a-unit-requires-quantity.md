@@ -26,14 +26,20 @@ without a unit. On the dev branch it changed 36 `list_items` rows and 0 `recipe_
    presence-merge, and recipe apply and the pre-fill inherit no unit for bare entries.
 3. **`update_item`:** clearing the quantity clears the unit in the same update (Q4). A unit sent onto
    a quantity-less row is stored as null but still teaches the catalog (Q5). A quantity never infers
-   a unit (Q6).
+   a unit (Q6). After the final review, the Q5 decision is made at write time: a conditional
+   `updateMany` (`WHERE quantity IS NOT NULL`) replaces a check on the row as loaded, so a concurrent
+   "clear quantity" cannot leave a stale unit behind.
 4. **Recipe writers:** `toStoredUnit(quantity, unit)` covers `addRecipeItem` (both upsert branches),
    `updateRecipeItem`, and therefore `addRecipeItemFromRow` and derive.
 5. **Catalog merge helpers:** `freezeDuplicateUnit` never freezes a unit onto a quantity-less line,
    and two bare lines combine to a unit-less line.
 6. **Entry sheet:** EINHEIT is disabled without MENGE and emptied when MENGE is cleared. It
-   pre-fills the catalog default (`ListEntry.defaultUnit`) when MENGE goes from empty to a number,
-   and the U9 conversion anchors on the pre-filled unit.
+   pre-fills a unit when MENGE goes from empty to a number, and the U9 conversion anchors on the
+   pre-filled unit. The pre-filled unit is the one that clearing MENGE took away; the catalog default
+   (`ListEntry.defaultUnit`) is the fallback.
+   - Why the remembered unit: the final review found that backspacing „2" in „2 Becher" to type „3"
+     passed through an empty MENGE and swapped „Becher" for the default.
+   - Review Focus 2 therefore now expects the user's „Becher" back, not „g".
 7. **Recipe-line sheet:** the same disabling, without pre-fill (a unit-less quantified line already
    inherits at apply time).
 8. **Migration:** two `UPDATE` statements, a test that runs the committed SQL against seeded rows,
@@ -81,24 +87,29 @@ null bucket, so D1's presence merge works no matter which unit the catalog or th
 `flowBackUnit` is computed from `operation.unit`, not from this value, so the catalog still learns.
 
 ```ts
-if (operation.field === "quantity" && operation.value === null) {
-  data = { quantity: null, unit: null };
-} else if (operation.field === "unit" && item.quantity === null) {
-  data = { unit: null };
-}
+const written = await db.listItem.updateMany({
+  where: { id: item.id, quantity: { not: null } },
+  data: { unit: operation.value as string },
+});
+if (written.count === 0) await db.listItem.update({ where: { id: item.id }, data: { unit: null } });
+// ...and for quantity → null:  { quantity: null, unit: null }
 ```
 (`update_item`) The one deliberate exception to "one field per op" (Q4), and its mirror (Q5). Per-field
 last-writer-wins exists so that edits to independent fields both survive. The unit is no longer
 independent: a "clear quantity" and a "set unit" converge on „no quantity, no unit" in either order.
+The condition lives in the UPDATE's WHERE (compare-and-set), so Postgres re-checks it on the locked
+row. A decision made on the earlier read could be stale and would later trip the CHECK constraint.
 
 ```ts
-if (quantity.trim() === "" && unit === "" && !unitTouched && entry.defaultUnit !== null) {
-  setUnit(entry.defaultUnit);
-  setAnchor({ quantity: text, unit: entry.defaultUnit });
+const refill = clearedUnit !== "" ? clearedUnit : entry.defaultUnit;
+if (quantity.trim() === "" && unit === "" && !unitTouched && refill !== null) {
+  setUnit(refill);
+  setAnchor({ quantity: text, unit: refill });
 ```
 (`EntrySheet.changeQuantity`) The pre-fill applies only on the step from „no amount" to „an amount",
 only into an untouched EINHEIT, and it moves the conversion anchor, so changing „g" to „kg" afterwards
-converts 1500 → 1,5.
+converts 1500 → 1,5. A unit taken away by clearing MENGE comes back first, so backspace-and-retype
+keeps „Becher".
 
 ```ts
 const unit = toStoredUnit(quantity, input.unit);

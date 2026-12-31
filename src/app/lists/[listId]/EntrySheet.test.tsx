@@ -237,8 +237,9 @@ describe("EntrySheet", () => {
     expect(screen.getByLabelText("Menge")).toHaveValue("1,5");
   });
 
-  // Review Focus 2: clearing MENGE resets "the user typed a unit", so a retype pre-fills again.
-  it("clears EINHEIT with MENGE and pre-fills again on retype", async () => {
+  // Review Focus 2 (revised by the final review): clearing MENGE empties and disables EINHEIT, but
+  // a retype brings back the unit the clear took away — the user's „Becher", not the default.
+  it("clears EINHEIT with MENGE and restores the cleared unit on retype", async () => {
     renderSheet({ entry: butter });
     const menge = screen.getByLabelText("Menge");
     const einheit = screen.getByLabelText("Einheit");
@@ -251,7 +252,21 @@ describe("EntrySheet", () => {
     expect(einheit).toBeDisabled();
 
     await userEvent.type(menge, "3");
-    expect(einheit).toHaveValue("g");
+    expect(einheit).toHaveValue("Becher");
+  });
+
+  // Final review, Important 1: the iPhone way to change „2" to „3" is backspace + type. That passes
+  // through an empty MENGE, and must not swap the entry's own unit for the catalog default.
+  it("keeps the entry's own unit when its number is backspaced and retyped", async () => {
+    const onSave = vi.fn();
+    renderSheet({ entry: { ...butter, quantity: 2, unit: "Becher" }, onSave });
+    const menge = screen.getByLabelText("Menge");
+
+    await userEvent.type(menge, "{backspace}3");
+    expect(screen.getByLabelText("Einheit")).toHaveValue("Becher");
+
+    await userEvent.click(screen.getByRole("button", { name: "Fertig" }));
+    expect(onSave).toHaveBeenCalledWith({ quantity: 3 });
   });
 
   // Review Focus 3: no default → nothing to pre-fill, and certainly not "" or "null" as text.

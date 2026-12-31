@@ -59,6 +59,17 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
    * is no user choice left to protect, and a retyped MENGE pre-fills again (Review Focus 2).
    */
   const [unitTouched, setUnitTouched] = useState(false);
+  /**
+   * The unit that clearing MENGE took away, kept for the rest of this sheet session.
+   *
+   * Why it exists (final review of Slice 22a): the iPhone way to change „2 Becher" to „3" is to
+   * backspace the 2 and type the 3. That passes through an EMPTY MENGE, which clears EINHEIT (Q7).
+   * Without this memory the retyped number would pre-fill the catalog default and „Becher" would be
+   * lost silently on save. So a retype restores the cleared unit first; the catalog default is only
+   * the fallback for an entry that never had one. EINHEIT still shows empty and disabled while
+   * MENGE is empty, so the sheet never displays a unit without an amount.
+   */
+  const [clearedUnit, setClearedUnit] = useState("");
   const [category, setCategory] = useState(entry.category ?? "");
 
   /**
@@ -92,19 +103,24 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
     //    (update_item clears it, Q4), so the sheet shows what will be saved. The flag resets so a
     //    retyped MENGE pre-fills again.
     if (text.trim() === "") {
+      // Remember what is being cleared — but never overwrite a remembered unit with "" when MENGE
+      // is emptied a second time in a row (e.g. a select-all + delete after a backspace).
+      if (unit !== "") setClearedUnit(unit);
       setUnit("");
       setUnitTouched(false);
       setAnchor({ quantity: text, unit: "" });
       return;
     }
-    // 2. The step from „no amount" to „an amount" pre-fills the article's catalog default into an
-    //    empty, untouched EINHEIT — the same unit an add of „250 Butter" would have inherited. The
-    //    anchor takes the pre-filled unit too, so a following EINHEIT edit converts from it (U9,
-    //    Review Focus 1). Editing an existing number never pre-fills: an entry that deliberately
-    //    has a number but no unit („3 Zitronen") stays that way.
-    if (quantity.trim() === "" && unit === "" && !unitTouched && entry.defaultUnit !== null) {
-      setUnit(entry.defaultUnit);
-      setAnchor({ quantity: text, unit: entry.defaultUnit });
+    // 2. The step from „no amount" to „an amount" pre-fills a unit — the one a clear took away, else
+    //    the article's catalog default (the same unit an add of „250 Butter" would have inherited)
+    //    — into an empty, untouched EINHEIT. The anchor takes the pre-filled unit too, so a
+    //    following EINHEIT edit converts from it (U9, Review Focus 1). Editing an existing number
+    //    never pre-fills: an entry that deliberately has a number but no unit („3 Zitronen") stays
+    //    that way. A unit that clearing MENGE took away comes back first (see clearedUnit).
+    const refill = clearedUnit !== "" ? clearedUnit : entry.defaultUnit;
+    if (quantity.trim() === "" && unit === "" && !unitTouched && refill !== null) {
+      setUnit(refill);
+      setAnchor({ quantity: text, unit: refill });
       return;
     }
     // 3. Otherwise unchanged: the typed number re-anchors in the current unit.

@@ -556,17 +556,35 @@ export async function applyOperationDetailed(
       //    "set unit" arrive in, both converge on „no quantity, no unit" — the only state the
       //    domain allows — so nothing is lost that could have been kept.
       //  - Q5: a unit sent onto a row that has no quantity is stored as null. No error, so a stale
-      //    or replayed op stays idempotent. The decision uses the row as loaded above.
+      //    or replayed op stays idempotent. The decision is made AT WRITE TIME (see below), not
+      //    on the row loaded above, which may already be stale.
       // A quantity set on a unit-less row infers nothing (Q6): the entry sheet sends the unit.
-      let data: Prisma.ListItemUpdateInput;
-      if (operation.field === "quantity" && operation.value === null) {
-        data = { quantity: null, unit: null };
-      } else if (operation.field === "unit" && item.quantity === null) {
-        data = { unit: null };
+      let updated: ListItem;
+      if (operation.field === "unit" && operation.value !== null) {
+        // CONDITIONAL WRITE (compare-and-set) instead of deciding on `item.quantity`: between the
+        // findFirst above and this write, a concurrent `quantity → null` (Q4) may commit. Putting
+        // the condition into the UPDATE's WHERE makes Postgres re-check it on the locked row (READ
+        // COMMITTED re-evaluates the predicate after waiting for the other writer), so a stale read
+        // can never land a unit on a quantity-less row. Without this, the phase-2 CHECK constraint
+        // would turn that race into a 500 instead of the convergence spec §3.2 promises.
+        const written = await db.listItem.updateMany({
+          where: { id: item.id, quantity: { not: null } },
+          data: { unit: operation.value as string },
+        });
+        if (written.count === 0) {
+          // The row has no quantity (now): Q5 — store no unit, but still bump updatedAt like any
+          // successful op so pollers see a change and LWW ordering stays meaningful.
+          await db.listItem.update({ where: { id: item.id }, data: { unit: null } });
+        }
+        // updateMany returns only a count, so re-read the row the caller reports back.
+        updated = await db.listItem.findUniqueOrThrow({ where: { id: item.id } });
       } else {
-        data = { [operation.field]: operation.value };
+        const data: Prisma.ListItemUpdateInput =
+          operation.field === "quantity" && operation.value === null
+            ? { quantity: null, unit: null } // Q4: the unit cannot outlive its amount
+            : { [operation.field]: operation.value };
+        updated = await db.listItem.update({ where: { id: item.id }, data });
       }
-      const updated = await db.listItem.update({ where: { id: item.id }, data });
 
       // Flow-back (Slice 4): editing an entry's category/unit updates the article's catalog default
       // (MVP design §4.4). Only these two fields flow back — quantity/sortIndex are entry-specific,
