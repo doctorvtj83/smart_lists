@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatGermanDate, formatGermanNumber } from "./date";
+import { formatGermanDate, formatGermanNumber, formatIsoDate } from "./date";
 
 describe("formatGermanDate", () => {
   it("formats as DD.MM.YYYY", () => {
@@ -37,5 +37,17 @@ describe("formatGermanNumber", () => {
   // read as a decimal point next to the comma convention used above.
   it("does not group thousands", () => {
     expect(formatGermanNumber(1000)).toBe("1000");
+  });
+});
+
+describe("formatIsoDate", () => {
+  it("formats as YYYY-MM-DD", () => {
+    expect(formatIsoDate(new Date("2026-12-31T10:00:00Z"))).toBe("2026-12-31");
+  });
+
+  // Same pinning rule as formatGermanDate: the calendar day is the one in Germany, so a list
+  // completed at 00:30 German time is not dated the previous day.
+  it("uses the Berlin calendar day", () => {
+    expect(formatIsoDate(new Date("2026-12-31T23:30:00Z"))).toBe("2027-01-01");
   });
 });

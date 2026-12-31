@@ -25,6 +25,15 @@ const dateFormatter = new Intl.DateTimeFormat("de-DE", {
 
 // maximumFractionDigits: 3 trims Float noise; useGrouping: false keeps "1000"
 // from becoming "1.000", which would collide with the decimal-comma convention.
+// "en-CA" is not about Canada: it is the one built-in locale whose short date is ISO-ordered
+// (YYYY-MM-DD), which saves hand-assembling the parts. The time zone is pinned like above.
+const isoDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Berlin",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 const numberFormatter = new Intl.NumberFormat("de-DE", {
   maximumFractionDigits: 3,
   useGrouping: false,
@@ -38,4 +47,12 @@ export function formatGermanDate(date: Date): string {
 /** German decimal number, e.g. "1,5". Use for every user-visible quantity. */
 export function formatGermanNumber(value: number): string {
   return numberFormatter.format(value);
+}
+
+/**
+ * ISO calendar date in German time, e.g. "2026-12-31". Machine-facing, not for the UI: the
+ * assistant's tools hand dates to the model in this unambiguous form (Slice 23).
+ */
+export function formatIsoDate(date: Date): string {
+  return isoDateFormatter.format(date);
 }
