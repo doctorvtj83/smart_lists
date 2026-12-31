@@ -197,6 +197,10 @@ model ListItem {
   // catalog default at add time (then overridable per entry) — a snapshot, not a live reference,
   // so later catalog edits don't rewrite existing lists.
   quantity Float?
+  // null whenever quantity is null (Slice 22a, spec Q1: a unit only with a quantity). Enforced in
+  // code today (add_item/update_item via unitForQuantity); a CHECK constraint will enforce it in the
+  // database (spec §6 phase 2). Prisma does not model CHECK constraints, so this comment is the
+  // only trace of it here — do not "simplify" the rule away.
   unit     String?
   category String?
 
@@ -284,6 +288,9 @@ model RecipeItem {
   quantity Float?
   // null inherits the article's catalog default at apply time (Slice 19), so a recipe written
   // before the project settled on a unit still produces the right entry later.
+  // Since Slice 22a (spec Q1) a line WITHOUT a quantity stores and inherits no unit: null whenever
+  // quantity is null. Enforced in code today (toStoredUnit); a CHECK constraint will enforce it in
+  // the database (spec §6 phase 2).
   unit String?
 
   // Manual ordering within the recipe, server-assigned max+1 on add — the same contract as
