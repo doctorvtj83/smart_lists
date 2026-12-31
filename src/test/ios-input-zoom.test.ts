@@ -85,6 +85,8 @@ const TEXT_INPUTS: Array<{ file: string; selector: string }> = [
     file: "src/app/projects/[projectId]/katalog/MergeArticleSheet.module.css",
     selector: ".searchInput",
   },
+  // The assistant's composer textarea (Slice 23).
+  { file: "src/app/projects/[projectId]/assistent/Composer.module.css", selector: ".input" },
 ];
 
 // InlineEdit is the exception: its input declares `font: inherit` so the field

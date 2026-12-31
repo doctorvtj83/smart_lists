@@ -83,6 +83,9 @@ const CONTROLS: Array<{ file: string; selector: string }> = [
   { file: "src/app/lists/[listId]/DeriveRecipeSheet.module.css", selector: ".rowLabel" },
   // The merge picker's candidate rows (Slice 22).
   { file: "src/app/projects/[projectId]/katalog/MergeArticleSheet.module.css", selector: ".candidate" },
+  // The assistant's send button and its banner action (Slice 23).
+  { file: "src/app/projects/[projectId]/assistent/Composer.module.css", selector: ".send" },
+  { file: "src/app/projects/[projectId]/assistent/AssistantChat.module.css", selector: ".bannerAction" },
 ];
 
 describe("touch targets", () => {

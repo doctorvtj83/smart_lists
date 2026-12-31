@@ -1,0 +1,98 @@
+/* The chat screen (spec §8): header, scrolling messages, composer at the bottom. No handoff exists;
+   built from the tokens and the owner-approved sketch in the Slice 23 plan. */
+.screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px var(--screen-padding);
+  overflow-y: auto;
+}
+
+/* Shared bubble shape. pre-wrap keeps the model's line breaks; the text is plain, never Markdown. */
+.user,
+.assistant {
+  max-width: 85%;
+  margin: 0;
+  padding: 9px 13px;
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-panel);
+}
+
+.user {
+  align-self: flex-end;
+  color: var(--color-text-primary);
+  background: var(--color-accent-tint);
+}
+
+.assistant {
+  align-self: flex-start;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.thinking {
+  align-self: flex-start;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.banner {
+  margin-top: 4px;
+}
+
+/* The banner's trailing control: accent text with a ≥44px hit area (touch-targets.test.ts). */
+.bannerAction {
+  position: relative;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-accent);
+  white-space: nowrap;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.bannerAction::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+/* Sticky, not fixed: it stays inside the content column, so the desktop sidebar is never covered. */
+.composerBar {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  padding: 8px var(--screen-padding) calc(10px + var(--safe-bottom));
+  background: var(--color-bg);
+}
+
+@media (min-width: 900px) {
+  .messages,
+  .composerBar {
+    padding-left: var(--screen-padding-desktop);
+    padding-right: var(--screen-padding-desktop);
+    max-width: calc(var(--content-max-width) + 2 * var(--screen-padding-desktop));
+  }
+}
