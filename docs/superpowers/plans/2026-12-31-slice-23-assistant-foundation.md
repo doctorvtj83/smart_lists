@@ -25,7 +25,7 @@ Proposal tools, cards and `/agent/apply` are Slice 24. Photo is Slice 25 and voi
 
 - Every limit is a named export of `src/lib/agent/config.ts` (A13). Start values: `MAX_TOOL_ROUNDS = 6`,
   `IMAGE_MAX_EDGE_PX = 1500`, `HISTORY_TTL_HOURS = 12`. Placeholders that the spike (Task 3) confirms or
-  changes: `MAX_OUTPUT_TOKENS = 4_000` (the model reasons, and reasoning tokens count against it),
+  changes: `MAX_OUTPUT_TOKENS = 4_000` (reasoning tokens count against it if reasoning is on),
   `HISTORY_TOKEN_BUDGET = 30_000`, `TOOL_RESULT_MARKER_THRESHOLD = 2_000` (characters of the JSON),
   `AGENT_REASONING_EFFORT = "low"`, `LLM_TIMEOUT_MS = 30_000`. Request caps: `MAX_USER_MESSAGE_CHARS = 4_000`,
   `MAX_HISTORY_MESSAGES = 300`, `MAX_HISTORY_CONTENT_CHARS = 50_000` (per message), `MAX_REQUEST_BYTES = 512 * 1024`,
@@ -33,10 +33,9 @@ Proposal tools, cards and `/agent/apply` are Slice 24. Photo is Slice 25 and voi
 - Env vars: `OPENROUTER_APP_API_KEY` and `AGENT_MODEL`. The feature is **available only when both are
   non-blank**. Otherwise the nav entry is hidden, the page is `notFound()` and the route answers 404.
   Both go into `.env.example` without values, with a comment that they come from the runner environment / Vercel.
-- The model id is `AGENT_MODEL`, never a code constant. Candidate for the owner's „gtp-sol, latest
-  version": **`openai/gpt-6.2-sol`** (OpenRouter list on 2026-12-31: tools, image input, automatic
-  cache reads). Pin the version. Do not use the moving alias `~openai/gpt-sol-latest`. A pinned id
-  changes behaviour only when the config changes.
+- The model id is `AGENT_MODEL`, never a code constant. The owner chose **`mistralai/mistral-5-nano`**
+  (2026-12-31; spec §2.2). OpenRouter lists it with `tools`, `parallel_tool_calls`, `reasoning`,
+  text + image input, a 1 M context and cache-read pricing.
 - OpenRouter base URL `https://openrouter.ai/api/v1`. Every request sends `provider: { data_collection: "deny" }`.
 - The tool handler context `{ projectId, userId }` comes from the **session and the URL**, never from
   the model's arguments. Membership is re-checked before **every** tool call.
@@ -156,8 +155,8 @@ scripts/agent-spike.ts, docs/agent/slice-23-spike.md                            
 ```ts
 describe("readAgentEnv", () => {
   it("returns key and model when both are set", () => {
-    expect(readAgentEnv({ OPENROUTER_APP_API_KEY: "k", AGENT_MODEL: "openai/gpt-6.2-sol" }))
-      .toEqual({ apiKey: "k", model: "openai/gpt-6.2-sol" });
+    expect(readAgentEnv({ OPENROUTER_APP_API_KEY: "k", AGENT_MODEL: "mistralai/mistral-5-nano" }))
+      .toEqual({ apiKey: "k", model: "mistralai/mistral-5-nano" });
   });
   it("is null when either is missing or blank", () => {
     for (const env of [{}, { OPENROUTER_APP_API_KEY: "k" }, { AGENT_MODEL: "m" },
@@ -260,10 +259,10 @@ It costs real (small) money.
 **Interfaces:**
 - Consumes: `createOpenRouterLlm`, `readAgentEnv`.
 
-- [ ] **Step 1: Ask the owner** to confirm that the OpenRouter key has a credit limit (spec §11 owner
-  prerequisite), and which model id to use. Propose `openai/gpt-6.2-sol`. If `AGENT_MODEL` is not in
-  the runner environment (it was not on 2026-12-31), pass it inline for the spike. Also ask the owner
-  to add it to `projects/smart-lists.yaml` and to Vercel.
+- [ ] **Step 1: Check the prerequisites.** The owner confirmed on 2026-12-31 that the key has a
+  credit limit. `AGENT_MODEL` comes from the runner environment (see the runner-config note in
+  Task 12). If it is not there yet, pass `AGENT_MODEL=mistralai/mistral-5-nano` inline. Vercel is set
+  by the owner at deployment (Task 12).
 - [ ] **Step 2: Write `scripts/agent-spike.ts`** (run: `AGENT_MODEL=<id> npx tsx scripts/agent-spike.ts`).
   It prints one line per check, `PASS|FAIL <check>: <detail>`. It never prints the key. Checks:
   (a) `GET https://openrouter.ai/api/v1/models` lists the id with `"tools"` in `supported_parameters`
@@ -734,7 +733,7 @@ it("still offers „Abmelden“ as a submit button", () => {});
 ### Task 10: Chat UI
 
 There is no design handoff for this screen (spec §8). The sketch below is the "short sketch" the spec
-asks the owner to approve. **Approving this plan approves the sketch.** It uses only existing
+asks the owner to approve. The owner approved it on 2026-12-31. It uses only existing
 primitives and tokens.
 
 ```
@@ -894,5 +893,9 @@ it("hides „Assistent“ when it is not configured", () => {
   token usage per turn from (i) as the first calibration data for §6.4.
 - [ ] **Step 3: Update the meta plan and AGENTS.md**, then commit `docs: slice 23 implementation review`.
 - [ ] **Step 4: Open the PR** (never merge). Its description notes that there is no migration and
-  that the owner must set `OPENROUTER_APP_API_KEY` and `AGENT_MODEL` in Vercel production before the
-  feature appears there.
+  that the owner must set `OPENROUTER_APP_API_KEY` and `AGENT_MODEL=mistralai/mistral-5-nano` in
+  Vercel production before the feature appears there.
+- [ ] **Step 5: Direct the owner through the Vercel step** before they merge. Give them the exact
+  steps in the chat (Vercel → project → Settings → Environment Variables → add both for
+  *Production*; the agent never runs `vercel env`). After the merge, run the AGENTS.md post-merge
+  check. Ask the owner to confirm the nav entry appears on production (signing in there needs their Google account).

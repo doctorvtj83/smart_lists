@@ -119,9 +119,10 @@ runner environment / Vercel — documentation only. The assistant is **available
 `OPENROUTER_APP_API_KEY` and `AGENT_MODEL` are set**; otherwise the nav entry is hidden and the
 route answers 404. A preview deployment without a key therefore shows no broken screen.
 
-The starting model is the owner's choice (working name "gtp-sol", latest version); its exact
-OpenRouter id and capabilities are confirmed in the Slice 23 spike. The design depends on
-capabilities, not on a model.
+The starting model is **`mistralai/mistral-5-nano`** (owner's choice, 2026-12-31). OpenRouter's
+model list shows it with tools, parallel tool calls, text + image input and cache-read pricing;
+the Slice 23 spike confirms tool calling, caching and `data_collection` against the real API. The
+design depends on capabilities, not on a model.
 
 ### 2.3 Routes
 
@@ -428,7 +429,7 @@ Each slice ends with its implementation review in `docs/implementation-reviews/`
 
 ## 12. Open points to verify (not decisions)
 
-- Exact OpenRouter model id for the starting model, and that it supports tools + images.
+- That `mistralai/mistral-5-nano` handles tool calling and image input as listed (model chosen 2026-12-31).
 - OpenRouter's parameter name for "no data collection" provider routing.
 - Which prompt caching the chosen model gets through OpenRouter, and how `cachedTokens` is
   reported.
