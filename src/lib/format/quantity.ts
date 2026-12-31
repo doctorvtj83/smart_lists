@@ -34,13 +34,18 @@ export function parseGermanDecimal(raw: string): number | null {
 /**
  * The entry row's trailing label, e.g. "1,5 l" (handoff §10).
  *
- * Both halves are optional and independently missing, so this collapses to
- * whichever exists and to "" when neither does — the row then renders nothing
- * rather than a stray separator.
+ * The quantity is optional; the unit only counts NEXT TO a quantity (Slice 22a,
+ * spec Q12). So this collapses to the quantity alone when there is no unit, and
+ * to "" when there is no quantity — the row then renders nothing rather than a
+ * stray separator or a unit that describes no amount.
  */
 export function formatQuantityLabel(quantity: number | null, unit: string | null): string {
+  // A unit without an amount says nothing („Butter · g"). Rows are normalized on
+  // write, but a stale client state or a pre-migration row could still hold one,
+  // so the label is the last line of defense rather than trusting the data.
+  if (quantity === null) return "";
   const parts: string[] = [];
-  if (quantity !== null) parts.push(formatGermanNumber(quantity));
+  parts.push(formatGermanNumber(quantity));
   // A blank unit is stored as null in practice, but trim defensively: the column
   // is free text and a legacy row could hold spaces.
   const trimmedUnit = unit?.trim();

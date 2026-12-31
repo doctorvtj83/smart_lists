@@ -41,8 +41,10 @@ describe("formatQuantityLabel", () => {
     expect(formatQuantityLabel(3, null)).toBe("3");
   });
 
-  it("prints the unit alone when there is no quantity", () => {
-    expect(formatQuantityLabel(null, "Packung")).toBe("Packung");
+  // Slice 22a (spec Q12): a unit describes an amount, so without one it is not printed. Rows are
+  // normalized on write, but a stale client state could still hold a pre-migration row.
+  it("never prints a unit without a quantity (Slice 22a, Q12)", () => {
+    expect(formatQuantityLabel(null, "Packung")).toBe("");
   });
 
   it("is empty when the entry carries neither", () => {
