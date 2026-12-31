@@ -147,6 +147,16 @@ describe("ProjectNavPanel", () => {
     expect(screen.getByRole("button", { name: "Abmelden" })).toBeInTheDocument();
   });
 
+  // Slice 23, decision A4: signing out discards the assistant's conversation on this device at once.
+  it("discards stored assistant conversations on Abmelden", async () => {
+    localStorage.setItem("smartlists.agent.v1.u1.p1", "{}");
+    renderPanel();
+
+    await userEvent.click(screen.getByRole("button", { name: "Abmelden" }));
+
+    expect(localStorage.getItem("smartlists.agent.v1.u1.p1")).toBeNull();
+  });
+
   // The mobile drawer must close behind a tapped link; the desktop sidebar passes
   // no callback and therefore stays put.
   it("reports a navigation so the drawer can close itself", async () => {

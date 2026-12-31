@@ -21,6 +21,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Icon } from "@/components/ui/Icon";
+import { SignOutForm } from "./SignOutForm";
 import styles from "./ProjectNavPanel.module.css";
 
 /** The minimum the switcher needs about a project the user belongs to. */
@@ -236,12 +237,13 @@ export function ProjectNavPanel({
 
       {/* A form, not a link: signing out is a mutation, and the Server Action
           keeps the session handling on the server. */}
-      <form action={signOutAction}>
+      {/* SignOutForm also discards the assistant's chats on this device (Slice 23, A4). */}
+      <SignOutForm action={signOutAction}>
         <button type="submit" className={styles.signOut}>
           <Icon icon={LogOut} size={17} className={styles.entryIcon} />
           <span className={styles.entryLabel}>Abmelden</span>
         </button>
-      </form>
+      </SignOutForm>
     </nav>
   );
 }

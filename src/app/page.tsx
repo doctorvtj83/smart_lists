@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RowLink } from "@/components/ui/RowLink";
 import { SectionLabel } from "@/components/ui/SectionLabel";
+import { SignOutForm } from "@/components/nav/SignOutForm";
 import { ContinueCard } from "./ContinueCard";
 import styles from "./page.module.css";
 
@@ -107,7 +108,8 @@ export default async function HomePage() {
             </Link>
           )}
           <span className={styles.footerSpacer} />
-          <form
+          {/* SignOutForm also discards the assistant's chats on this device (Slice 23, A4). */}
+          <SignOutForm
             action={async () => {
               "use server";
               await signOut({ redirectTo: "/login" });
@@ -116,7 +118,7 @@ export default async function HomePage() {
             <Button type="submit" variant="text">
               Abmelden
             </Button>
-          </form>
+          </SignOutForm>
         </div>
       </main>
     </>
