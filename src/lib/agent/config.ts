@@ -19,7 +19,7 @@
  */
 export const AGENT_MODEL = "mistralai/mistral-5-nano";
 
-/** OpenRouter's unified reasoning setting. Placeholder; confirmed in the Slice 23 spike. */
+/** OpenRouter's unified reasoning setting. Confirmed in the spike (docs/agent/slice-23-spike.md). */
 export const AGENT_REASONING_EFFORT: "low" | "medium" | "high" = "low";
 
 // ---------------------------------------------------------------------------
@@ -29,12 +29,12 @@ export const AGENT_REASONING_EFFORT: "low" | "medium" | "high" = "low";
 /** Model calls per turn. A typical turn needs 2–3; the rest is headroom against tool loops. */
 export const MAX_TOOL_ROUNDS = 6;
 
-/** Bounds one answer. Reasoning tokens count against it if reasoning is on. Set in the spike. */
+/** Bounds one answer. Reasoning tokens count against it: a short German answer measured 237–397 tokens (docs/agent/slice-23-spike.md). */
 export const MAX_OUTPUT_TOKENS = 4_000;
 
 /**
  * When the measured prompt tokens of a turn's last call exceed this, the oldest turns are dropped
- * in a chunk (spec §6.3). Replaces a fixed turn count. Set in the spike.
+ * in a chunk (spec §6.3). Replaces a fixed turn count. A cost choice (~$0.0013 per call at this size), not a context limit; calibrate from UAT logs (docs/agent/slice-23-spike.md).
  */
 export const HISTORY_TOKEN_BUDGET = 30_000;
 
