@@ -115,7 +115,9 @@ export async function computeSuggestions(
  *
  * Only the NAME is passed to add_item: it resolves the name to the project's
  * catalog row and INHERITS its category/unit defaults, so the inheritance logic
- * is never duplicated and can never go stale. Sequential (not Promise.all)
+ * is never duplicated and can never go stale. (Since Slice 22a the unit is only
+ * inherited next to a quantity, so these bare pre-fill entries carry none —
+ * again decided in add_item, not here.) Sequential (not Promise.all)
  * because each add_item derives the next sortIndex from the current maximum, so
  * the writes must not race each other.
  */

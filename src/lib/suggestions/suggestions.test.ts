@@ -224,7 +224,7 @@ describe("createPrefilledList", () => {
     expect(list.status).toBe("active"); // pre-fill produces a normal, editable active list
   });
 
-  it("pre-fills one entry per favorite, inheriting the catalog category/unit", async () => {
+  it("pre-fills one entry per favorite, inheriting the catalog category (not the unit)", async () => {
     const milch = await getOrCreateCatalogItem(db, { projectId, name: "Milch" });
     await db.catalogItem.update({
       where: { id: milch.id },
@@ -240,7 +240,10 @@ describe("createPrefilledList", () => {
     expect(items).toHaveLength(1);
     expect(items[0].catalogItem.name).toBe("Milch");
     expect(items[0].category).toBe("Kühlregal"); // inherited from the catalog default at add time
-    expect(items[0].unit).toBe("l");
+    // Slice 22a (spec Q2): a pre-filled entry is a bare wish with no quantity, so it inherits no
+    // unit — „Milch", not „Milch · l". The catalog keeps „l" for the day an amount is typed.
+    expect(items[0].quantity).toBeNull();
+    expect(items[0].unit).toBeNull();
   });
 
   it("pre-fills from the N-of-M statistic as well as favorites", async () => {
