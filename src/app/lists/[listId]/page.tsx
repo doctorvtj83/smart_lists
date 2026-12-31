@@ -240,6 +240,11 @@ export default async function ListDetailPage({ params }: Props) {
     try {
       // Presence, not truthiness: "" is a meaningful value here — it CLEARS the
       // field, which is a legal update_item value (null on the column).
+      //
+      // ORDER IS REQUIRED, not cosmetic (Slice 22a, spec Q5): quantity is pushed
+      // — and therefore applied — BEFORE unit. update_item drops a unit sent onto
+      // a row that has no quantity, so typing MENGE and EINHEIT into a bare entry
+      // only keeps the unit if the quantity has landed first.
       const pending: UpdateItemOperation[] = [];
       if (formData.has("quantity")) {
         pending.push({

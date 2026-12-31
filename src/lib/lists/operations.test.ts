@@ -192,6 +192,49 @@ describe("add_item", () => {
 });
 
 describe("update_item", () => {
+  // ---- Slice 22a: a unit only with a quantity (spec §3.2). One test per row of the table. ----
+
+  /** Sends one update_item and returns the resulting row (never null for update_item). */
+  async function update(itemId: string, field: "quantity" | "unit", value: number | string | null) {
+    return (await applyOperation(db, list, { op: "update_item", itemId, field, value }))!;
+  }
+
+  // Q4: the one deliberate exception to "one field per op" — the unit cannot outlive its amount.
+  it("clearing the quantity also clears the unit (Q4)", async () => {
+    const milk = await addMilk(); // 1 l
+    const row = await update(milk.id, "quantity", null);
+    expect(row).toMatchObject({ quantity: null, unit: null });
+  });
+
+  // Q6: the server never infers; the entry sheet shows and sends the unit itself.
+  it("setting a quantity never infers a unit (Q6)", async () => {
+    await catalog("Milch", "l");
+    const { item: bare } = await add({ name: "Milch" }); // bare row, no unit
+    const row = await update(bare!.id, "quantity", 2);
+    expect(row).toMatchObject({ quantity: 2, unit: null });
+  });
+
+  // Q5 + Review Focus 5: a unit arriving before its quantity (stale client, out-of-order replay)
+  // is not stored on the bare row, but it still teaches the catalog — and a later quantity does
+  // not resurrect it. This is also the "A clears, then B sets a unit" order of the §3.2 race.
+  it("a unit on a quantity-less row is stored as null but flows back (Q5)", async () => {
+    const milch = await catalog("Milch", "l");
+    const { item: bare } = await add({ name: "Milch" });
+
+    const afterUnit = await update(bare!.id, "unit", "Flasche");
+    expect(afterUnit.unit).toBeNull();
+    expect(await defaultUnitOf(milch.id)).toBe("Flasche");
+
+    const afterQuantity = await update(bare!.id, "quantity", 2);
+    expect(afterQuantity).toMatchObject({ quantity: 2, unit: null });
+  });
+
+  it("a unit on a quantified row is stored as before", async () => {
+    const milk = await addMilk(); // 1 l
+    const row = await update(milk.id, "unit", "ml");
+    expect(row.unit).toBe("ml");
+  });
+
   it("updates a single field and bumps updatedAt (the LWW timestamp)", async () => {
     const item = await addMilk();
     const updated = (await applyOperation(db, list, {

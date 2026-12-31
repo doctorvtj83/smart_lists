@@ -1,4 +1,4 @@
-import type { List, ListItem, PrismaClient } from "@prisma/client";
+import type { List, ListItem, Prisma, PrismaClient } from "@prisma/client";
 import { flowBackCatalogDefaults, getOrCreateCatalogItem } from "@/lib/catalog/catalog";
 import { ApiError } from "@/lib/http/errors";
 import { sameScaleGroup, scaleToDefault } from "@/lib/units/scale";
@@ -546,15 +546,34 @@ export async function applyOperationDetailed(
       // Computed property name ([operation.field]) writes exactly ONE column — the field
       // granularity that Slice 7's per-field last-writer-wins depends on. @updatedAt bumps the
       // LWW timestamp automatically.
-      const updated = await db.listItem.update({
-        where: { id: item.id },
-        data: { [operation.field]: operation.value },
-      });
+      //
+      // Slice 22a (spec §3.2) adds two cases where the invariant „a unit only with a quantity"
+      // decides what is written:
+      //  - Q4: clearing the quantity clears the unit IN THE SAME UPDATE. This is the one deliberate
+      //    exception to "an operation writes exactly one field" (MVP §4.5, U10). LWW still holds:
+      //    per-field LWW exists so edits to INDEPENDENT fields both survive, and the unit is no
+      //    longer independent of the quantity. Whichever order a concurrent "clear quantity" and
+      //    "set unit" arrive in, both converge on „no quantity, no unit" — the only state the
+      //    domain allows — so nothing is lost that could have been kept.
+      //  - Q5: a unit sent onto a row that has no quantity is stored as null. No error, so a stale
+      //    or replayed op stays idempotent. The decision uses the row as loaded above.
+      // A quantity set on a unit-less row infers nothing (Q6): the entry sheet sends the unit.
+      let data: Prisma.ListItemUpdateInput;
+      if (operation.field === "quantity" && operation.value === null) {
+        data = { quantity: null, unit: null };
+      } else if (operation.field === "unit" && item.quantity === null) {
+        data = { unit: null };
+      } else {
+        data = { [operation.field]: operation.value };
+      }
+      const updated = await db.listItem.update({ where: { id: item.id }, data });
 
       // Flow-back (Slice 4): editing an entry's category/unit updates the article's catalog default
       // (MVP design §4.4). Only these two fields flow back — quantity/sortIndex are entry-specific,
       // not catalog memory. The helper ignores a null value, so clearing an entry's field never
       // erases the shared default. `item.catalogItemId` came from the findFirst load above.
+      // It reads operation.value, NOT the written `data`: a unit dropped from a quantity-less row
+      // (Q5) still teaches the catalog (Q3).
       if (operation.field === "category" || operation.field === "unit") {
         await flowBackCatalogDefaults(db, item.catalogItemId, {
           [operation.field]: operation.value as string | null,
