@@ -1,0 +1,106 @@
+import {
+  HISTORY_TOKEN_BUDGET,
+  MAX_OUTPUT_TOKENS,
+  MAX_TOOL_ROUNDS,
+  TOOL_RESULT_MARKER_THRESHOLD,
+} from "./config";
+import { applyMarkers, formatMarker, trimHistory } from "./history/shape";
+import type { ChatMessage, Llm, ToolCall } from "./llm/types";
+import { SYSTEM_PROMPT } from "./prompt";
+import { runToolCall, toolDefinitions, type ToolOutcome } from "./tools/registry";
+import type { ToolContext } from "./tools/types";
+
+/** The fixed answer when a turn needs more than MAX_TOOL_ROUNDS model calls (spec §2.4 point 3). */
+export const ROUND_LIMIT_REPLY = "Das war zu viel auf einmal — versuch es in kleineren Schritten.";
+/** The fixed answer when the model returns neither text nor tool calls. */
+export const EMPTY_REPLY = "Dazu habe ich gerade keine Antwort — formuliere es bitte anders.";
+
+/** Token counts of one turn, summed over its model calls (they feed the usage log, spec §7). */
+export interface TurnUsage {
+  /** Model calls made in this turn. */
+  rounds: number;
+  /** promptTokens of the LAST call: the measured context size that decides trimming (§6.3). */
+  lastPromptTokens: number;
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens: number;
+}
+
+/** What one turn produces. */
+export interface TurnResult {
+  reply: string;
+  /** The shaped history (markers applied, trimmed) for the device to store and send back. */
+  history: ChatMessage[];
+  usage: TurnUsage;
+  hitRoundLimit: boolean;
+}
+
+/**
+ * Runs one chat turn: the tool-calling loop (spec §2.4).
+ *
+ * Each round sends the whole conversation, lets the model call tools, runs them, and appends the
+ * results — until the model answers in text or MAX_TOOL_ROUNDS model calls have been made. Invalid
+ * tool calls are not exceptions: runToolCall returns them as error results, which the model reads in
+ * the next round and corrects (they count toward the limit).
+ *
+ * `runTool` is a dependency-injection seam for tests (parallelism, error feedback); production uses
+ * runToolCall. LlmUnavailableError and ApiError (revoked membership) propagate to the route.
+ */
+export async function runTurn(input: {
+  llm: Llm;
+  ctx: ToolContext;
+  history: ChatMessage[];
+  text: string;
+  runTool?: (ctx: ToolContext, call: ToolCall) => Promise<ToolOutcome>;
+}): Promise<TurnResult> {
+  const { llm, ctx, text } = input;
+  const runTool = input.runTool ?? runToolCall;
+  // Append-only: the history from the device goes first, unchanged, so the request prefix matches
+  // the previous turn's and the provider can serve it from its cache (spec §6.2).
+  const messages: ChatMessage[] = [...input.history, { role: "user", content: text }];
+  // Computed once per turn: the definitions are identical for every round anyway.
+  const tools = toolDefinitions(ctx);
+  // Marker text per tool-call id, collected along the way and applied after the turn.
+  const markers = new Map<string, string>();
+  const usage: TurnUsage = { rounds: 0, lastPromptTokens: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
+
+  let reply: string | null = null;
+  while (usage.rounds < MAX_TOOL_ROUNDS) {
+    const response = await llm.complete({ system: SYSTEM_PROMPT, messages, tools, maxTokens: MAX_OUTPUT_TOKENS });
+    usage.rounds += 1;
+    usage.lastPromptTokens = response.usage.promptTokens;
+    usage.promptTokens += response.usage.promptTokens;
+    usage.completionTokens += response.usage.completionTokens;
+    usage.cachedTokens += response.usage.cachedTokens;
+
+    if (response.toolCalls.length === 0) {
+      reply = response.text ?? EMPTY_REPLY;
+      break;
+    }
+
+    messages.push({ role: "assistant", content: response.text, toolCalls: response.toolCalls });
+    // All calls of one round run in parallel (spec §2.4 point 2): they are independent reads, and
+    // the user waits for the slowest one instead of the sum. Promise.all keeps the results in CALL
+    // order, which is the order the tool messages must follow.
+    const outcomes = await Promise.all(response.toolCalls.map((call) => runTool(ctx, call)));
+    for (const outcome of outcomes) {
+      messages.push({ role: "tool", toolCallId: outcome.toolCallId, content: outcome.content });
+      if (outcome.summary !== null) markers.set(outcome.toolCallId, formatMarker(outcome.name, outcome.summary));
+    }
+  }
+
+  const hitRoundLimit = reply === null;
+  const finalReply = reply ?? ROUND_LIMIT_REPLY;
+  // The fixed reply goes into the history too, so the stored conversation ends with an answer and
+  // passes parseTurnRequest on the next turn.
+  messages.push({ role: "assistant", content: finalReply });
+
+  // Shape AFTER the turn: markers first (they shrink this turn's large results), then trimming by the
+  // measured size of the last call.
+  const history = trimHistory(
+    applyMarkers(messages, markers, TOOL_RESULT_MARKER_THRESHOLD),
+    usage.lastPromptTokens,
+    HISTORY_TOKEN_BUDGET,
+  );
+  return { reply: finalReply, history, usage, hitRoundLimit };
+}
