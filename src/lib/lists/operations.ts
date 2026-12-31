@@ -2,6 +2,7 @@ import type { List, ListItem, PrismaClient } from "@prisma/client";
 import { flowBackCatalogDefaults, getOrCreateCatalogItem } from "@/lib/catalog/catalog";
 import { ApiError } from "@/lib/http/errors";
 import { sameScaleGroup, scaleToDefault } from "@/lib/units/scale";
+import { unitForQuantity } from "@/lib/units/requireQuantity";
 import { isUuid } from "@/lib/validate";
 import { findMergeTarget, round3, type MergeOutcome } from "./merge";
 
@@ -313,8 +314,9 @@ export async function applyOperationDetailed(
 
       // STEP 5 — The unit this entry will ACTUALLY carry, resolved before anything is matched or
       // written. `undefined` = "not supplied" -> inherit the catalog default; `null` = explicit
-      // empty. Computing it here rather than inline in the create is what makes two adds that both
-      // inherit „Becher" land in the same merge bucket.
+      // empty. Computing it here rather than inline in the create is what makes two QUANTIFIED adds
+      // that both inherit „Becher" land in the same merge bucket. Since Slice 22a only a quantified
+      // add keeps a unit at all — see the unitForQuantity call after the U3 block.
       let effectiveUnit =
         operation.unit !== undefined ? operation.unit : catalogItem.defaultUnit;
       // Normalize the "no quantity" case once: parseOperation admits both undefined and null.
@@ -336,6 +338,14 @@ export async function applyOperationDetailed(
         // (effectiveUnit is `string | null`).
         effectiveUnit = scaled.unit ?? null;
       }
+      // Slice 22a (spec Q2) — A UNIT ONLY WITH A QUANTITY. A bare add („Butter") must not come out
+      // as „Butter · g": a unit describes an amount, and without one it says nothing. Applied AFTER
+      // U3 so a same-group spelling swap on a bare add is dropped too, and BEFORE matching so every
+      // bare wish lands in the null bucket and presence-merges (D1) regardless of which unit the
+      // catalog or the caller named. flowBackUnit below is deliberately computed from
+      // operation.unit, not from this value: an explicitly typed unit still teaches the catalog
+      // (Q3) even though this row does not store it.
+      effectiveUnit = unitForQuantity(quantity, effectiveUnit);
 
       // U7 — GUARD THE FLOW-BACK. Normally an explicitly typed unit becomes the catalog default
       // (design §4.4). But a unit from the SAME scale group as the default is just another way to

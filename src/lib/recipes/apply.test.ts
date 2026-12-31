@@ -129,6 +129,20 @@ describe("applyRecipesToList", () => {
     expect(second.merged).toBe(3);
   });
 
+  // Slice 22a (spec Q9): a recipe line WITHOUT a quantity must not pick up the article's default
+  // unit on the way to the list. The drop happens in add_item, so apply needs no rule of its own.
+  it("adds a quantity-less line without the catalog default unit (Slice 22a, Q9)", async () => {
+    const salt = await makeArticle("Salz", "Prise");
+    const recipe = await makeRecipe("Suppe", [
+      { catalogItemId: salt.id, quantity: null, unit: null },
+    ]);
+    const list = await makeList();
+
+    await applyRecipesToList(db, list, [{ recipeId: recipe.id, count: 1 }], randomUUID(), labels);
+
+    expect(await entriesOf(list.id)).toEqual([{ name: "Salz", quantity: null, unit: null }]);
+  });
+
   it("inherits the catalog default unit for a line that has none", async () => {
     const yoghurt = await makeArticle("Joghurt", "Becher");
     const recipe = await makeRecipe("Frühstück", [

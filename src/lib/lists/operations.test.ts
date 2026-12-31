@@ -106,9 +106,39 @@ describe("add_item", () => {
       op: "add_item",
       itemId: randomUUID(),
       name: "Butter",
+      // Slice 22a (spec Q2): the default unit is only inherited next to a quantity, so the add
+      // names one — this test is about inheritance, not about the quantity-less case below.
+      quantity: 1,
     }))!;
     expect(item.category).toBe("Kühlregal"); // snapshot of the default at add time
     expect(item.unit).toBe("Stück");
+  });
+
+  // Slice 22a (spec Q2): a bare add („Butter") must not come out as „Butter · g". The catalog
+  // keeps its default; it simply is not applied when there is no amount to describe.
+  it("does not inherit the default unit without a quantity (Slice 22a, Q2)", async () => {
+    await catalog("Butter", "g");
+    const { item } = await add({ name: "Butter" });
+    expect(item!.unit).toBeNull();
+  });
+
+  // Slice 22a (spec Q3): teaching the catalog and decorating the row are separate things. The
+  // explicitly named unit still becomes the article's default, but the bare row stores none.
+  it("stores no unit for a bare add with an explicit unit, but still flows it back (Q3)", async () => {
+    const butter = await catalog("Butter", null);
+    const { item } = await add({ name: "Butter", unit: "Packung" });
+    expect(item!.unit).toBeNull();
+    expect(await defaultUnitOf(butter.id)).toBe("Packung");
+  });
+
+  // Slice 22a: with every bare row in the null bucket, two bare wishes for one article always
+  // presence-merge (D1) — before, a named unit put the second one into another bucket.
+  it("presence-merges two bare adds even when one named a unit", async () => {
+    await catalog("Butter", "g");
+    const first = await add({ name: "Butter" });
+    const { item, merge } = await add({ name: "Butter", unit: "Becher" });
+    expect(item!.id).toBe(first.item!.id);
+    expect(merge).not.toBeNull();
   });
 
   // IDEMPOTENCY (the §7 merge seam, add side): replaying the same add must not duplicate.
@@ -826,16 +856,20 @@ describe("add_item — unit scaling", () => {
     expect(replay.merge).toMatchObject({ previousQuantity: 1, quantity: 1.5, unit: "l" });
   });
 
+  // Review Focus 4 (Slice 22a): both bare adds land in the null bucket — the first inherits
+  // nothing (no quantity), the second's „ml" is dropped from the row — and U7 keeps the same-group
+  // „ml" from re-uniting the catalog away from „l".
   it("presence-merges a bare same-group add", async () => {
-    await catalog("Milch", "l");
-    await add({ name: "Milch" }); // inherits "l", no quantity
+    const milch = await catalog("Milch", "l");
+    await add({ name: "Milch" }); // no quantity -> no unit inherited (Slice 22a, Q2)
 
     const { item, merge } = await add({ name: "Milch", quantity: null, unit: "ml" });
 
     expect(await db.listItem.count({ where: { listId: list.id } })).toBe(1);
     expect(item!.quantity).toBeNull();
-    expect(item!.unit).toBe("l");
+    expect(item!.unit).toBeNull();
     expect(merge).not.toBeNull();
+    expect(await defaultUnitOf(milch.id)).toBe("l");
   });
 
   it("keeps a rounds-to-zero add as its own row", async () => {
