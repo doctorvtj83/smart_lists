@@ -77,6 +77,36 @@ describe("RecipeItemSheet", () => {
     expect(formData.get("quantity")).toBe("");
   });
 
+  // ---- Slice 22a: EINHEIT follows MENGE (spec Q8) ----
+
+  it("disables EINHEIT on a line without a quantity", () => {
+    renderSheet({ line: { ...milch, name: "Salz", quantity: null, unit: null } });
+
+    expect(screen.getByLabelText("Einheit")).toBeDisabled();
+  });
+
+  it("empties and disables EINHEIT when MENGE is cleared", async () => {
+    const user = userEvent.setup();
+    renderSheet();
+
+    await user.clear(screen.getByLabelText("Menge"));
+
+    expect(screen.getByLabelText("Einheit")).toHaveValue("");
+    expect(screen.getByLabelText("Einheit")).toBeDisabled();
+  });
+
+  // No pre-fill here, unlike the entry sheet: a quantified recipe line with an empty unit already
+  // means „the article's default", resolved at apply time (recipes design §2).
+  it("enables EINHEIT without pre-filling it when MENGE is typed", async () => {
+    const user = userEvent.setup();
+    renderSheet({ line: { ...milch, name: "Salz", quantity: null, unit: null } });
+
+    await user.type(screen.getByLabelText("Menge"), "2");
+
+    expect(screen.getByLabelText("Einheit")).toBeEnabled();
+    expect(screen.getByLabelText("Einheit")).toHaveValue("");
+  });
+
   it("removes the line", async () => {
     const user = userEvent.setup();
     const removeAction = vi.fn(idle);
