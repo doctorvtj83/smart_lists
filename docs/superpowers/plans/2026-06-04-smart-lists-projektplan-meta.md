@@ -80,6 +80,8 @@ under the table). Each slice is working, tested software on its own.
 | 19 | **Recipes: applying + deriving** | `expandRecipe` (count × quantity), „Rezept hinzufügen" into an open list, the **two-step new-list sheet** (name/pre-fill → recipes) with the recipes-first ordering rule, and „Rezept aus Liste anlegen" from a completed list with editable per-portion quantities and a build-another loop | [2026-09-15-slice-19-recipes-apply-derive.md](2026-09-15-slice-19-recipes-apply-derive.md) | ✅ Done / verified (signed-in UAT outstanding; no Server Action tests) |
 | 20 | **Unit scaling** | Scale groups (weight g/Pfund/kg, volume ml/cl/dl/l, length mm/cm/m) with pure conversion in `src/lib/units/`; merging across a group („1 l“ + „500 ml“ → „1,5 l“), new rows stored in the catalog default unit, no same-group catalog flow-back, live MENGE conversion in the entry sheet. No migration | [2026-10-12-slice-20-unit-scaling.md](2026-10-12-slice-20-unit-scaling.md) | ✅ Done / verified |
 | 21 | **`middleware` → `proxy` migration** _(maintenance)_ | Rename `src/middleware.ts` to the Next 16 `src/proxy.ts` convention (named `proxy` export, matcher unchanged); proxy now runs on Node.js, the `auth.config` split and the bundle guard are kept with a restated rationale. No migration | [2026-11-27-slice-21-middleware-to-proxy.md](2026-11-27-slice-21-middleware-to-proxy.md) | ✅ Done / verified |
+| 22 | **Catalog merge** | `mergeCatalogArticles` (one Serializable transaction: list rows repointed or combined by the Slice 17/20 rule, recipe lines combined, favourite and empty defaults carried over, duplicate deleted) and *„Zusammenführen mit…"* on the Katalog screen. No migration | [2026-12-30-slice-22-catalog-merge.md](2026-12-30-slice-22-catalog-merge.md) | ✅ Done / verified |
+| 23 | **Assistant foundation (text, read-only)** | Per-project chat „Assistent": provider port + OpenRouter adapter (`mistralai/mistral-5-nano`, a code constant), eight read tools, tool loop with round limit, history markers + chunked trimming, device-held conversation (12 h TTL, pending/resend, *Neuer Chat*, cleared on sign-out), content-free usage logging. Hidden without `OPENROUTER_APP_API_KEY`. No migration | [2026-12-31-slice-23-assistant-foundation.md](2026-12-31-slice-23-assistant-foundation.md) | ✅ Done / verified (UAT caveats in the log) |
 
 **Status legend:** ⬜ Open · 🟨 In progress · ✅ Done / verified unless the row includes an explicit caveat
 
@@ -358,6 +360,31 @@ When you have finished a slice, **before** the final commit do the following:
 > - **Inherited open items:** … (or "none")
 > - **Commit(s):** <hash(es)>
 > ```
+
+### 2026-12-31 — Slice 23: Assistant foundation (text, read-only) — ✅ Done / verified
+- **Delivered:** The project assistant per the [agent design](../specs/2026-12-30-smart-lists-agent-design.md)
+  §2–§8: `src/lib/agent/` (config, `llm/` port + OpenRouter adapter + FakeLlm, eight read tools, history
+  validation/markers/trimming/device store, prompt, loop, turn handler, usage log), the route
+  `POST /api/projects/[projectId]/agent` and the screen `/projects/[projectId]/assistent`. Spike
+  findings: `docs/agent/slice-23-spike.md`. Review:
+  [`docs/implementation-reviews/slice-23-assistant-foundation.md`](../../implementation-reviews/slice-23-assistant-foundation.md).
+- **Tested:** `npm test` → **128 files / 1227 tests passed**; `npm run lint` → 0 errors / 14 inherited
+  warnings; `npm run build` → exit 0 (both new routes listed). Signed-in UAT on dev as `uat-owner`
+  (browser, checks a–j) and `uat-member` (one turn over HTTP).
+- **Deviations from the plan:** the model became a code constant and the key the only switch (owner,
+  before execution); caching check retries (best-effort cache); dates in Berlin time via a new
+  `formatIsoDate`; `get_list` normalises every 404 to „Liste nicht gefunden"; composer bar `sticky`,
+  not `fixed`. All rulings are in the PR description.
+- **Follow-up decisions for later slices:** Slice 24 adds proposal tools to `ALL_TOOLS` (fixed order,
+  append only) and a `proposals` field; the device history must then store card states. Any new tool
+  needs `marker()` and must return no member data.
+- **Migration gate:** not applicable — no changes under `prisma/`.
+- **Inherited open items:** UAT (d) could not show list-count reasoning (the UAT project has no
+  completed lists); `cachedTokens` was 0 in all five UAT turns — calibrate from production logs.
+  Owner: set `OPENROUTER_APP_API_KEY` in Vercel production. The Neon test branch is shared by
+  concurrent sessions: run vitest under `flock /tmp/smart-lists-test-db.lock` (agreed between sessions
+  on 2026-12-31). Earlier items unchanged.
+- **Commit(s):** `ed5a0c7`…`4b67dcc` plus the docs commit carrying this entry.
 
 ### 2026-11-27 — Slice 21: `middleware` → `proxy` migration — ✅ Done / verified
 - **Delivered:** `src/middleware.ts` is now `src/proxy.ts` with a named `proxy` export; the matcher is

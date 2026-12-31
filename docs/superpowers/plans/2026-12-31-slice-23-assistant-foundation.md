@@ -152,7 +152,7 @@ scripts/agent-spike.ts, docs/agent/slice-23-spike.md                            
   `fakeToolCalls(calls: Array<{ name: string; args: unknown; id?: string }>, usage?: Partial<Usage>): LlmResponse`
   (args are `JSON.stringify`-ed, ids default to `call_1`, `call_2`, … per FakeLlm instance).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 describe("readAgentEnv", () => {
@@ -182,10 +182,10 @@ describe("FakeLlm", () => {
 });
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/lib/agent/config.test.ts src/lib/agent/llm/fake.test.ts`. Expected: FAIL (modules missing).
-- [ ] **Step 3: Implement the three files.** `readAgentEnv` trims the key and returns null if it is empty.
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): config, provider port and FakeLlm`.
+- [x] **Step 2: Run** `npx vitest run src/lib/agent/config.test.ts src/lib/agent/llm/fake.test.ts`. Expected: FAIL (modules missing).
+- [x] **Step 3: Implement the three files.** `readAgentEnv` trims the key and returns null if it is empty.
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): config, provider port and FakeLlm`.
 
 ---
 
@@ -214,7 +214,7 @@ describe("FakeLlm", () => {
 - Every SDK error (`APIError`, connection, timeout) is rethrown as `LlmUnavailableError` with `cause`.
   No logging here, because error bodies can echo content.
 
-- [ ] **Step 1: Write the failing tests** with a stub `fetch` that captures the request and returns
+- [x] **Step 1: Write the failing tests** with a stub `fetch` that captures the request and returns
   `new Response(JSON.stringify(completion), { headers: { "content-type": "application/json" } })`:
 
 ```ts
@@ -242,10 +242,10 @@ it("rejects with LlmUnavailableError on a 503", async () => {});
 it("rejects with LlmUnavailableError when fetch itself throws", async () => {});
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/lib/agent/llm/openrouter.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Install `openai` and implement `openrouter.ts`.**
-- [ ] **Step 4: Run the test again.** Expected: PASS. Also run `npx tsc --noEmit`. Expected: no errors.
-- [ ] **Step 5: Commit** `feat(agent): OpenRouter adapter behind the provider port`.
+- [x] **Step 2: Run** `npx vitest run src/lib/agent/llm/openrouter.test.ts`. Expected: FAIL.
+- [x] **Step 3: Install `openai` and implement `openrouter.ts`.**
+- [x] **Step 4: Run the test again.** Expected: PASS. Also run `npx tsc --noEmit`. Expected: no errors.
+- [x] **Step 5: Commit** `feat(agent): OpenRouter adapter behind the provider port`.
 
 ---
 
@@ -261,10 +261,10 @@ It costs real (small) money.
 **Interfaces:**
 - Consumes: `createOpenRouterLlm`, `readAgentEnv`.
 
-- [ ] **Step 1: Check the prerequisites.** The owner confirmed on 2026-12-31 that the key has a
+- [x] **Step 1: Check the prerequisites.** The owner confirmed on 2026-12-31 that the key has a
   credit limit. The key is in the runner environment and `.env`. The model comes from
   `config.ts`. Vercel is set by the owner at deployment (Task 12).
-- [ ] **Step 2: Write `scripts/agent-spike.ts`** (run: `npx tsx scripts/agent-spike.ts`; reads the key via `readAgentEnv`).
+- [x] **Step 2: Write `scripts/agent-spike.ts`** (run: `npx tsx scripts/agent-spike.ts`; reads the key via `readAgentEnv`).
   It prints one line per check, `PASS|FAIL <check>: <detail>`. It never prints the key. Checks:
   (a) `GET https://openrouter.ai/api/v1/models` lists the id with `"tools"` in `supported_parameters`
   and `"image"` in `architecture.input_modalities`;
@@ -276,16 +276,16 @@ It costs real (small) money.
   the response carries one;
   (e) a plain German question with `max_tokens = MAX_OUTPUT_TOKENS` and `AGENT_REASONING_EFFORT`
   returns non-empty text. Print the completion tokens.
-- [ ] **Step 3: Run it.** Expected: five `PASS` lines. On a `FAIL`, stop and report to the owner
+- [x] **Step 3: Run it.** Expected: five `PASS` lines. On a `FAIL`, stop and report to the owner
   before Task 4. A failing (a) or (b) means the model choice is wrong.
-- [ ] **Step 4: Record the findings in `docs/agent/slice-23-spike.md`**: model id and its limits,
+- [x] **Step 4: Record the findings in `docs/agent/slice-23-spike.md`**: model id and its limits,
   each check's output, the caching mode (automatic vs. explicit markers) and how `cachedTokens` is
   reported, the confirmed `data_collection` parameter, the measured tokens for (e), and the resulting
   values for `MAX_OUTPUT_TOKENS` / `HISTORY_TOKEN_BUDGET` / `AGENT_REASONING_EFFORT`. Also confirm
   that the route's `maxDuration = 120` (Task 8) is within the Vercel plan's function limit (Vercel docs
   for the project's plan). Update `config.ts` accordingly.
-- [ ] **Step 5: Run** `npx vitest run src/lib/agent`. Expected: PASS.
-- [ ] **Step 6: Commit** `docs(agent): Slice 23 spike findings`.
+- [x] **Step 5: Run** `npx vitest run src/lib/agent`. Expected: PASS.
+- [x] **Step 6: Commit** `docs(agent): Slice 23 spike findings`.
 
 ---
 
@@ -336,7 +336,7 @@ It costs real (small) money.
 - Each tool's `definition.description` is English, one or two sentences, and says when to use it.
   `parameters` is a JSON Schema object with `additionalProperties: false`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // args.test.ts
@@ -380,10 +380,10 @@ it("get_suggestions mirrors computeSuggestions", async () => {});
 it("markers summarise the result", () => { /* "2 Listen gelesen", "1 Liste gelesen" */ });
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/lib/agent/tools`. Expected: FAIL.
-- [ ] **Step 3: Implement the six files.**
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): read-tool contract, dispatcher and project tools`.
+- [x] **Step 2: Run** `npx vitest run src/lib/agent/tools`. Expected: FAIL.
+- [x] **Step 3: Implement the six files.**
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): read-tool contract, dispatcher and project tools`.
 
 ---
 
@@ -409,7 +409,7 @@ it("markers summarise the result", () => { /* "2 Listen gelesen", "1 Liste geles
     It uses `getRecipeWithItems(db, ctx.projectId, id)`, so null → `ApiError(404, "Rezept nicht gefunden")`.
     Marker: `` `Rezept „${name}“ gelesen` ``.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 it("search_catalog finds by substring and caps at 20", async () => { /* "milch" finds "Buttermilch"; 25 matches → 20 */ });
@@ -431,10 +431,10 @@ it("recipe tools are unknown while recipes are off", async () => {
 // with false, the six without get_recipes/get_recipe.
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/lib/agent/tools`. Expected: FAIL.
-- [ ] **Step 3: Implement the three files and extend the registry.**
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): catalog, list and recipe read tools`.
+- [x] **Step 2: Run** `npx vitest run src/lib/agent/tools`. Expected: FAIL.
+- [x] **Step 3: Implement the three files and extend the registry.**
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): catalog, list and recipe read tools`.
 
 ---
 
@@ -469,7 +469,7 @@ it("recipe tools are unknown while recipes are off", async () => {
   At or under budget it returns the input unchanged. Over budget it drops the oldest
   `Math.max(1, Math.floor(turns / 2))` turns and never the newest turn.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 // validate.test.ts
@@ -507,10 +507,10 @@ it("trimHistory never separates a tool call from its results", () => {
 });
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/lib/agent/history`. Expected: FAIL.
-- [ ] **Step 3: Implement both files.**
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): history validation, markers and chunked trimming`.
+- [x] **Step 2: Run** `npx vitest run src/lib/agent/history`. Expected: FAIL.
+- [x] **Step 3: Implement both files.**
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): history validation, markers and chunked trimming`.
 
 ---
 
@@ -554,7 +554,7 @@ it("trimHistory never separates a tool call from its results", () => {
   `hitRoundLimit: true`. Finally `history = trimHistory(applyMarkers(messages, markers, TOOL_RESULT_MARKER_THRESHOLD), lastPromptTokens, HISTORY_TOKEN_BUDGET)`.
   `rounds` counts model calls. `LlmUnavailableError` and `ApiError` propagate.
 
-- [ ] **Step 1: Write the failing tests.** `runTool` is a fake that returns canned `ToolOutcome`s and
+- [x] **Step 1: Write the failing tests.** `runTool` is a fake that returns canned `ToolOutcome`s and
   records calls. `ctx` is a stub object (no DB is touched).
 
 ```ts
@@ -596,10 +596,10 @@ it("states German plain-text answers, read-only, catalog lookup and data-is-not-
 });
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/lib/agent/loop.test.ts src/lib/agent/prompt.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement both files.**
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): system prompt and tool-calling loop`.
+- [x] **Step 2: Run** `npx vitest run src/lib/agent/loop.test.ts src/lib/agent/prompt.test.ts`. Expected: FAIL.
+- [x] **Step 3: Implement both files.**
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): system prompt and tool-calling loop`.
 
 ---
 
@@ -636,7 +636,7 @@ it("states German plain-text answers, read-only, catalog lookup and data-is-not-
   `handleAgentTurn({ db: prisma, llm, userId }, projectId, await request.text())`; JSON response; `toErrorResponse` in catch.
   The route is a thin adapter with no test of its own, the same as every other route here.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 it("runs a turn for a member and returns reply and history", async () => {
@@ -661,10 +661,10 @@ it("logs token counts but no message content", async () => {
 it("writes one JSON line with event agent_turn", () => {});
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/lib/agent/turn.test.ts src/lib/agent/usageLog.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement `usageLog.ts`, `turn.ts` and the route.**
-- [ ] **Step 4: Run the same command.** Expected: PASS. Then run `npm run build`. Expected: exit 0, and the route is listed as `ƒ /api/projects/[projectId]/agent`.
-- [ ] **Step 5: Commit** `feat(agent): turn handler, usage logging and the agent route`.
+- [x] **Step 2: Run** `npx vitest run src/lib/agent/turn.test.ts src/lib/agent/usageLog.test.ts`. Expected: FAIL.
+- [x] **Step 3: Implement `usageLog.ts`, `turn.ts` and the route.**
+- [x] **Step 4: Run the same command.** Expected: PASS. Then run `npm run build`. Expected: exit 0, and the route is listed as `ƒ /api/projects/[projectId]/agent`.
+- [x] **Step 5: Commit** `feat(agent): turn handler, usage logging and the agent route`.
 
 ---
 
@@ -701,7 +701,7 @@ it("writes one JSON line with event agent_turn", () => {});
   It renders `<form action={action} onSubmit={() => clearAllConversations(getDeviceStorage())}>`.
   This is A4's "sign-out discards it at once" for both sign-out places.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 it("round-trips a conversation", () => {});
@@ -724,10 +724,10 @@ it("clears stored conversations when submitted", async () => { /* localStorage h
 it("still offers „Abmelden“ as a submit button", () => {});
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/lib/agent/history/deviceStore.test.ts src/components/nav`. Expected: FAIL.
-- [ ] **Step 3: Implement the store and `SignOutForm`, and swap both sign-out forms over (styling unchanged).**
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): device conversation store with TTL, cleared on sign-out`.
+- [x] **Step 2: Run** `npx vitest run src/lib/agent/history/deviceStore.test.ts src/components/nav`. Expected: FAIL.
+- [x] **Step 3: Implement the store and `SignOutForm`, and swap both sign-out forms over (styling unchanged).**
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): device conversation store with TTL, cleared on sign-out`.
 
 ---
 
@@ -792,7 +792,7 @@ Empty chat: no bubbles, no chips, no hints — the composer only (A11).
     without Shift (and not while `isComposing`) sends. Shift+Enter inserts a newline. The send button
     is disabled while blank or `disabled`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 it("shows only the composer in an empty chat", () => {
@@ -822,10 +822,10 @@ it("disables Senden for blank text", () => {});
 // ios-input-zoom.test.ts / touch-targets.test.ts: add the new selectors to the existing tables
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/app/projects/\[projectId\]/assistent src/test/ios-input-zoom.test.ts src/test/touch-targets.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement `Composer` and `AssistantChat` with their CSS modules (tokens only).**
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): chat screen with composer, pending resend and Neuer Chat`.
+- [x] **Step 2: Run** `npx vitest run src/app/projects/\[projectId\]/assistent src/test/ios-input-zoom.test.ts src/test/touch-targets.test.ts`. Expected: FAIL.
+- [x] **Step 3: Implement `Composer` and `AssistantChat` with their CSS modules (tokens only).**
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): chat screen with composer, pending resend and Neuer Chat`.
 
 ---
 
@@ -844,7 +844,7 @@ it("disables Senden for blank text", () => {});
 - Page: auth from the session (as on the Katalog page); `requireMembership` failure → `redirect("/projects")`;
   `!isAgentConfigured()` → `notFound()`; render `<AssistantChat projectId={projectId} userId={userId} />`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 it("shows „Assistent“ right below Katalog when the assistant is configured", () => {
@@ -859,11 +859,11 @@ it("hides „Assistent“ when it is not configured", () => {
 });
 ```
 
-- [ ] **Step 2: Run** `npx vitest run src/components/nav`. Expected: FAIL.
-- [ ] **Step 3: Implement the prop, the entry, the layout wiring and the page.**
-- [ ] **Step 4: Run** `npm test && npm run lint && npm run build`. Expected: all tests pass, 0 lint errors
+- [x] **Step 2: Run** `npx vitest run src/components/nav`. Expected: FAIL.
+- [x] **Step 3: Implement the prop, the entry, the layout wiring and the page.**
+- [x] **Step 4: Run** `npm test && npm run lint && npm run build`. Expected: all tests pass, 0 lint errors
   (the 14 inherited warnings may remain), the build lists `/projects/[projectId]/assistent`.
-- [ ] **Step 5: Commit** `feat(agent): Assistent screen and nav entry, hidden when unconfigured`.
+- [x] **Step 5: Commit** `feat(agent): Assistent screen and nav entry, hidden when unconfigured`.
 
 ---
 
@@ -875,7 +875,7 @@ it("hides „Assistent“ when it is not configured", () => {
   entry; add row 22 too if it is still missing), this plan (tick the boxes), `AGENTS.md` (one line under
   *Environment variables* naming `OPENROUTER_APP_API_KEY`, that the assistant is hidden without it, and that the model is `AGENT_MODEL` in `src/lib/agent/config.ts`)
 
-- [ ] **Step 1: Signed-in UAT on dev** (AGENTS.md *Signed-in UAT*) as `owner`:
+- [x] **Step 1: Signed-in UAT on dev** (AGENTS.md *Signed-in UAT*) as `owner`:
   (a) „Assistent" appears in the drawer below Katalog;
   (b) the empty chat shows the composer only;
   (c) „Was steht auf meinen offenen Listen?" gets a German answer naming the real lists;
@@ -889,13 +889,13 @@ it("hides „Assistent“ when it is not configured", () => {
   turn) and no message text;
   (j) with the server restarted as `OPENROUTER_APP_API_KEY= npm run dev` (blank overrides `.env`), the nav entry is gone and `/projects/<id>/assistent` is 404.
   Then as `member`: (c) once. Report honestly which checks were performed.
-- [ ] **Step 2: Write the implementation review** (the five AGENTS.md sections). Include the measured
+- [x] **Step 2: Write the implementation review** (the five AGENTS.md sections). Include the measured
   token usage per turn from (i) as the first calibration data for §6.4.
-- [ ] **Step 3: Update the meta plan and AGENTS.md**, then commit `docs: slice 23 implementation review`.
-- [ ] **Step 4: Open the PR** (never merge). Its description notes that there is no migration and
+- [x] **Step 3: Update the meta plan and AGENTS.md**, then commit `docs: slice 23 implementation review`.
+- [x] **Step 4: Open the PR** (never merge). Its description notes that there is no migration and
   that the owner must set `OPENROUTER_APP_API_KEY` in Vercel
   production before the feature appears there.
-- [ ] **Step 5: Direct the owner through the Vercel step** before they merge. Give them the exact
+- [x] **Step 5: Direct the owner through the Vercel step** before they merge. Give them the exact
   steps in the chat (Vercel → project → Settings → Environment Variables → add the key for
   *Production*; the agent never runs `vercel env`). After the merge, run the AGENTS.md post-merge
   check. Ask the owner to confirm the nav entry appears on production (signing in there needs their Google account).
