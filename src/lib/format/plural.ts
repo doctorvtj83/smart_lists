@@ -9,6 +9,7 @@
  * Only "exactly 1" takes the singular in German — 0 takes the plural
  * ("0 Listen"), which is the trap this module exists to get right.
  */
+import type { CatalogArticle } from "@/lib/catalog/manage";
 import type { RecipeLabels } from "@/lib/recipes/labels";
 
 /** "1 Liste" / "3 Listen" — counts a project's ACTIVE lists. */
@@ -218,4 +219,27 @@ export function formatRecipeOverlapNote(names: string[], labels: RecipeLabels): 
 export function formatNewListWithRecipesLabel(count: number): string {
   if (count === 0) return "Leere Liste anlegen";
   return `Liste anlegen · ${count} Artikel`;
+}
+
+/**
+ * "3 Listen, 1 Rezept, Favorit" — what moves over to the survivor when a duplicate article is
+ * merged into it (Slice 22).
+ *
+ * Why it lives here: the confirmation sheet prints it today, and Slice 24's catalog proposal card
+ * prints the same effect line. One function keeps the two wordings identical. Parts that do not
+ * apply are left out; nothing applying gives "" so the caller can drop the whole clause.
+ */
+export function formatMergeEffect(
+  article: Pick<CatalogArticle, "usedInListCount" | "usedInRecipeCount" | "isFavorite">,
+  labels: RecipeLabels,
+): string {
+  const parts: string[] = [];
+  if (article.usedInListCount > 0) parts.push(formatListCount(article.usedInListCount));
+  if (article.usedInRecipeCount > 0) {
+    // The noun is the project's own (a packing project says „Sets"), never a hard-coded „Rezept".
+    const noun = article.usedInRecipeCount === 1 ? labels.singular : labels.plural;
+    parts.push(`${article.usedInRecipeCount} ${noun}`);
+  }
+  if (article.isFavorite) parts.push("Favorit");
+  return parts.join(", ");
 }

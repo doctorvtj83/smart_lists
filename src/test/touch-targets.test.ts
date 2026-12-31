@@ -81,6 +81,8 @@ const CONTROLS: Array<{ file: string; selector: string }> = [
   { file: "src/app/page.module.css", selector: ".adminLink" },
   { file: "src/components/ui/Stepper.module.css", selector: ".button" },
   { file: "src/app/lists/[listId]/DeriveRecipeSheet.module.css", selector: ".rowLabel" },
+  // The merge picker's candidate rows (Slice 22).
+  { file: "src/app/projects/[projectId]/katalog/MergeArticleSheet.module.css", selector: ".candidate" },
 ];
 
 describe("touch targets", () => {

@@ -16,12 +16,21 @@ const article: CatalogArticle = {
   isFavorite: false,
 };
 
+// A second article, so the panel has someone to merge into.
+const other: CatalogArticle = {
+  ...article,
+  id: "22222222-2222-4222-8222-222222222222",
+  name: "Quark",
+};
+
 function renderPanel(overrides: Partial<Parameters<typeof CatalogEditPanel>[0]> = {}) {
   const props = {
     article,
     error: null,
     formAction: vi.fn(),
     onConfirmDelete: vi.fn(),
+    mergeCandidates: [other],
+    onConfirmMerge: vi.fn(),
     onCancel: vi.fn(),
     labels: recipeLabels({ recipeLabelSingular: "Rezept", recipeLabelPlural: "Rezepte" }),
     ...overrides,
@@ -112,5 +121,31 @@ describe("CatalogEditPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
 
     expect(props.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Zusammenführen mit… when another article exists", () => {
+    renderPanel();
+    expect(screen.getByRole("button", { name: "Zusammenführen mit…" })).toBeInTheDocument();
+  });
+
+  // Handoff rule: a control that cannot work is absent, not disabled.
+  it("hides it when the catalog has no other article", () => {
+    renderPanel({ mergeCandidates: [] });
+    expect(screen.queryByRole("button", { name: "Zusammenführen mit…" })).not.toBeInTheDocument();
+  });
+
+  // Merging is exactly the way out for a duplicate that cannot be deleted.
+  it("offers it even when the article is in use", () => {
+    renderPanel({ article: { ...article, usedInListCount: 3 } });
+    expect(screen.getByRole("button", { name: "Zusammenführen mit…" })).toBeInTheDocument();
+    expect(screen.getByText(/Löschen nicht möglich/)).toBeInTheDocument();
+  });
+
+  it("opens the picker sheet and forwards the confirmed target", async () => {
+    const { props } = renderPanel();
+    await userEvent.click(screen.getByRole("button", { name: "Zusammenführen mit…" }));
+    await userEvent.click(screen.getByRole("button", { name: /Quark/ }));
+    await userEvent.click(screen.getByRole("button", { name: /verschwindet aus dem Katalog/ }));
+    expect(props.onConfirmMerge).toHaveBeenCalledWith(other.id);
   });
 });

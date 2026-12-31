@@ -10,6 +10,7 @@ import {
   listCatalog,
   updateCatalogArticle,
 } from "@/lib/catalog/manage";
+import { mergeCatalogArticles } from "@/lib/catalog/mergeArticles";
 import { formatArticleCount } from "@/lib/format/plural";
 import { DrawerTrigger } from "@/components/nav/DrawerTrigger";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -108,10 +109,21 @@ export default async function CatalogPage({ params }: Props) {
     if (!catalogItemId) return CATALOG_FORM_IDLE;
 
     try {
-      // One action, two intents — the submit button's name/value decides. Both
-      // hit the same article, so they share the guard and the result shape.
-      if (formData.get("intent") === "delete") {
+      // One action, three intents — the submit button's name/value (or the hand-built
+      // FormData of a confirmation sheet) decides. All hit the same article, so they share
+      // the guard and the result shape.
+      const intent = formData.get("intent");
+      if (intent === "delete") {
         await deleteCatalogArticle(prisma, { projectId, catalogItemId });
+      } else if (intent === "merge") {
+        // Slice 22: members may merge (same right as delete), so the requireMembership above is
+        // the right guard. The catalogItemId is the DUPLICATE (it disappears); intoId survives.
+        // mergeCatalogArticles re-validates both ids against the project.
+        await mergeCatalogArticles(prisma, {
+          projectId,
+          fromId: catalogItemId,
+          intoId: String(formData.get("intoId") ?? ""),
+        });
       } else {
         await updateCatalogArticle(prisma, {
           projectId,

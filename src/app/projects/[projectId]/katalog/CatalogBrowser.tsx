@@ -125,6 +125,16 @@ export function CatalogBrowser({ articles, labels, createAction, editAction }: C
     startTransition(() => editFormAction(formData));
   };
 
+  // Same trick for the merge: a third intent on the same action. `intoId` names the survivor; the
+  // server re-validates both ids, so nothing here is trusted.
+  const mergeArticle = (article: CatalogArticle, intoId: string) => {
+    const formData = new FormData();
+    formData.set("catalogItemId", article.id);
+    formData.set("intent", "merge");
+    formData.set("intoId", intoId);
+    startTransition(() => editFormAction(formData));
+  };
+
   return (
     <div className={styles.browser}>
       {/* Deliberately NOT the TextField primitive: the design draws search as a
@@ -159,6 +169,9 @@ export function CatalogBrowser({ articles, labels, createAction, editAction }: C
                   error={editState.articleId === article.id ? editState.error : null}
                   formAction={editFormAction}
                   onConfirmDelete={() => deleteArticle(article)}
+                  // Everyone but the article itself: it cannot be merged into itself.
+                  mergeCandidates={articles.filter((candidate) => candidate.id !== article.id)}
+                  onConfirmMerge={(intoId) => mergeArticle(article, intoId)}
                   onCancel={() => setOpenId(null)}
                 />
               ) : (

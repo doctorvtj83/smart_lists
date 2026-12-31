@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmSheet } from "@/components/ui/ConfirmSheet";
 import { TextField } from "@/components/ui/TextField";
+import { MergeArticleSheet } from "./MergeArticleSheet";
 import type { CatalogArticle } from "@/lib/catalog/manage";
 import { formatUsedInLists, formatUsedInRecipes } from "@/lib/format/plural";
 import type { RecipeLabels } from "@/lib/recipes/labels";
@@ -19,6 +20,10 @@ type CatalogEditPanelProps = {
   formAction: (formData: FormData) => void;
   /** Fires the same action imperatively once the deletion is confirmed. */
   onConfirmDelete: () => void;
+  /** Every OTHER article — the targets „Zusammenführen mit…" can offer. Empty hides the action. */
+  mergeCandidates: CatalogArticle[];
+  /** Fires the merge action once the user confirmed the chosen survivor. */
+  onConfirmMerge: (intoId: string) => void;
   onCancel: () => void;
 };
 
@@ -40,9 +45,13 @@ export function CatalogEditPanel({
   error,
   formAction,
   onConfirmDelete,
+  mergeCandidates,
+  onConfirmMerge,
   onCancel,
 }: CatalogEditPanelProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // The merge picker's visibility; the picker/confirmation steps are its own state.
+  const [mergeOpen, setMergeOpen] = useState(false);
 
   // BOTH usages block deletion: a list, because the N-of-M suggestion statistic reads past lists
   // (Slice 10), and a recipe, because the cascade would quietly leave the recipe an article short.
@@ -91,6 +100,14 @@ export function CatalogEditPanel({
             Abbrechen
           </Button>
           <span className={styles.spacer} />
+          {/* Offered even for an article in use: merging is exactly the way out for a duplicate
+              that cannot be deleted. Absent (not disabled) when there is nobody to merge into,
+              per the handoff's destructive-action rule. */}
+          {mergeCandidates.length > 0 && (
+            <Button variant="text" onClick={() => setMergeOpen(true)}>
+              Zusammenführen mit…
+            </Button>
+          )}
           {deletable && (
             <Button variant="danger" onClick={() => setConfirmOpen(true)}>
               Löschen
@@ -118,6 +135,15 @@ export function CatalogEditPanel({
           Ist ein Favorit — wird beim Löschen auch aus den Favoriten entfernt.
         </p>
       )}
+
+      <MergeArticleSheet
+        open={mergeOpen}
+        onClose={() => setMergeOpen(false)}
+        source={article}
+        candidates={mergeCandidates}
+        labels={labels}
+        onConfirm={onConfirmMerge}
+      />
 
       <ConfirmSheet
         open={confirmOpen}
