@@ -19,6 +19,15 @@ export interface ListEntry {
   unit: string | null;
   category: string | null;
   checked: boolean;
+  /**
+   * The ARTICLE's catalog default unit (not this entry's). Only the entry sheet reads it: when the
+   * user types a MENGE into an entry that has none, EINHEIT pre-fills with it (Slice 22a, spec Q7),
+   * so the sheet saves exactly what an add of „250 Butter" would have produced. Required rather
+   * than optional so a mapping that forgets it fails the build instead of silently never
+   * pre-filling. It may be slightly stale — a default changed elsewhere does not bump this row —
+   * which is acceptable for a suggestion the user sees before saving.
+   */
+  defaultUnit: string | null;
 }
 
 type EntryRowProps = {

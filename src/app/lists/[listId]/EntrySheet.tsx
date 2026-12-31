@@ -50,6 +50,15 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
     entry.quantity === null ? "" : formatGermanNumber(entry.quantity),
   );
   const [unit, setUnit] = useState(entry.unit ?? "");
+  /**
+   * Has the user typed into EINHEIT since MENGE was last empty? (Slice 22a, spec Q7)
+   *
+   * Why it exists: the catalog default is pre-filled only into an EINHEIT the user has not
+   * touched — otherwise typing the first digit of MENGE could overwrite a unit they chose. It is
+   * reset whenever MENGE is cleared, because clearing MENGE also clears EINHEIT: after that there
+   * is no user choice left to protect, and a retyped MENGE pre-fills again (Review Focus 2).
+   */
+  const [unitTouched, setUnitTouched] = useState(false);
   const [category, setCategory] = useState(entry.category ?? "");
 
   /**
@@ -77,6 +86,28 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
    */
   const changeQuantity = (text: string) => {
     setQuantity(text);
+
+    // Slice 22a (spec Q7) — EINHEIT FOLLOWS MENGE.
+    // 1. An emptied MENGE takes the unit with it: a unit without an amount is not stored anyway
+    //    (update_item clears it, Q4), so the sheet shows what will be saved. The flag resets so a
+    //    retyped MENGE pre-fills again.
+    if (text.trim() === "") {
+      setUnit("");
+      setUnitTouched(false);
+      setAnchor({ quantity: text, unit: "" });
+      return;
+    }
+    // 2. The step from „no amount" to „an amount" pre-fills the article's catalog default into an
+    //    empty, untouched EINHEIT — the same unit an add of „250 Butter" would have inherited. The
+    //    anchor takes the pre-filled unit too, so a following EINHEIT edit converts from it (U9,
+    //    Review Focus 1). Editing an existing number never pre-fills: an entry that deliberately
+    //    has a number but no unit („3 Zitronen") stays that way.
+    if (quantity.trim() === "" && unit === "" && !unitTouched && entry.defaultUnit !== null) {
+      setUnit(entry.defaultUnit);
+      setAnchor({ quantity: text, unit: entry.defaultUnit });
+      return;
+    }
+    // 3. Otherwise unchanged: the typed number re-anchors in the current unit.
     setAnchor({ quantity: text, unit });
   };
 
@@ -94,6 +125,8 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
    */
   const changeUnit = (newUnit: string) => {
     setUnit(newUnit);
+    // The user made a choice; a later MENGE keystroke must not overwrite it with the default.
+    setUnitTouched(true);
     const anchorValue = parseGermanDecimal(anchor.quantity);
     if (
       anchorValue !== null &&
@@ -166,6 +199,9 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
             placeholder="l"
             fieldSize="sm"
             value={unit}
+            // Slice 22a (spec Q7): no unit without an amount. Disabled rather than hidden, so the
+            // three-field layout of the handoff stays put while MENGE is empty.
+            disabled={quantity.trim() === ""}
             onChange={(event) => changeUnit(event.target.value)}
           />
         </div>

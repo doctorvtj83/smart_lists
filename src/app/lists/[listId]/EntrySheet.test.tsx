@@ -12,6 +12,18 @@ const milch: ListEntry = {
   unit: "l",
   category: "Molkerei",
   checked: false,
+  defaultUnit: "l",
+};
+
+// Slice 22a: a bare entry whose article knows a default unit — the screenshot case.
+const butter: ListEntry = {
+  id: "22222222-2222-4222-8222-222222222222",
+  name: "Butter",
+  quantity: null,
+  unit: null,
+  category: "Molkerei",
+  checked: false,
+  defaultUnit: "g",
 };
 
 function renderSheet(overrides: Partial<Parameters<typeof EntrySheet>[0]> = {}) {
@@ -162,17 +174,22 @@ describe("EntrySheet", () => {
     renderSheet();
     await userEvent.clear(screen.getByLabelText("Einheit"));
     await userEvent.type(screen.getByLabelText("Einheit"), "ml");
-    await userEvent.clear(screen.getByLabelText("Menge"));
-    await userEvent.type(screen.getByLabelText("Menge"), "2000");
+    // Replace the selected text instead of clear-then-type: since Slice 22a an EMPTY MENGE also
+    // clears EINHEIT (spec Q7), which would hide what this test is about (re-anchoring in "ml").
+    await userEvent.type(screen.getByLabelText("Menge"), "2000", {
+      initialSelectionStart: 0,
+      initialSelectionEnd: (screen.getByLabelText("Menge") as HTMLInputElement).value.length,
+    });
     await userEvent.clear(screen.getByLabelText("Einheit"));
     await userEvent.type(screen.getByLabelText("Einheit"), "l");
     expect(screen.getByLabelText("Menge")).toHaveValue("2");
   });
 
-  it("does not convert an empty MENGE", async () => {
-    renderSheet({ entry: { ...milch, quantity: null } });
-    await userEvent.clear(screen.getByLabelText("Einheit"));
-    await userEvent.type(screen.getByLabelText("Einheit"), "ml");
+  // Slice 22a: with an empty MENGE there is nothing to convert because EINHEIT cannot even be
+  // edited (spec Q7). This used to type "ml" and check that MENGE stayed empty.
+  it("does not convert an empty MENGE — EINHEIT is not editable without one", () => {
+    renderSheet({ entry: { ...milch, quantity: null, unit: null } });
+    expect(screen.getByLabelText("Einheit")).toBeDisabled();
     expect(screen.getByLabelText("Menge")).toHaveValue("");
   });
 
@@ -195,5 +212,69 @@ describe("EntrySheet", () => {
     await userEvent.type(unit, "l");
     await userEvent.click(screen.getByRole("button", { name: "Fertig" }));
     expect(onSave).toHaveBeenCalledWith({});
+  });
+
+  // ---- Slice 22a: EINHEIT follows MENGE (spec Q7) ----
+
+  it("disables EINHEIT while MENGE is empty", () => {
+    renderSheet({ entry: butter });
+    expect(screen.getByLabelText("Einheit")).toBeDisabled();
+  });
+
+  it("pre-fills the catalog default when MENGE is typed", async () => {
+    renderSheet({ entry: butter });
+    await userEvent.type(screen.getByLabelText("Menge"), "250");
+    expect(screen.getByLabelText("Einheit")).toBeEnabled();
+    expect(screen.getByLabelText("Einheit")).toHaveValue("g");
+  });
+
+  // Review Focus 1: the pre-fill must move the U9 anchor, or „kg" would find no unit to convert from.
+  it("converts from a pre-filled unit", async () => {
+    renderSheet({ entry: butter });
+    await userEvent.type(screen.getByLabelText("Menge"), "1500");
+    await userEvent.clear(screen.getByLabelText("Einheit"));
+    await userEvent.type(screen.getByLabelText("Einheit"), "kg");
+    expect(screen.getByLabelText("Menge")).toHaveValue("1,5");
+  });
+
+  // Review Focus 2: clearing MENGE resets "the user typed a unit", so a retype pre-fills again.
+  it("clears EINHEIT with MENGE and pre-fills again on retype", async () => {
+    renderSheet({ entry: butter });
+    const menge = screen.getByLabelText("Menge");
+    const einheit = screen.getByLabelText("Einheit");
+    await userEvent.type(menge, "2");
+    await userEvent.clear(einheit);
+    await userEvent.type(einheit, "Becher");
+
+    await userEvent.clear(menge);
+    expect(einheit).toHaveValue("");
+    expect(einheit).toBeDisabled();
+
+    await userEvent.type(menge, "3");
+    expect(einheit).toHaveValue("g");
+  });
+
+  // Review Focus 3: no default → nothing to pre-fill, and certainly not "" or "null" as text.
+  it("leaves EINHEIT empty for an article without a default", async () => {
+    renderSheet({ entry: { ...butter, defaultUnit: null } });
+    await userEvent.type(screen.getByLabelText("Menge"), "2");
+    expect(screen.getByLabelText("Einheit")).toHaveValue("");
+    expect(screen.getByLabelText("Einheit")).toBeEnabled();
+  });
+
+  it("saves a cleared MENGE as quantity null and unit null", async () => {
+    const onSave = vi.fn();
+    renderSheet({ onSave });
+    await userEvent.clear(screen.getByLabelText("Menge"));
+    await userEvent.click(screen.getByRole("button", { name: "Fertig" }));
+    expect(onSave).toHaveBeenCalledWith({ quantity: null, unit: null });
+  });
+
+  // An entry that deliberately has a number but no unit („3 Zitronen") keeps it that way when its
+  // number is edited: the pre-fill is only for the step from „no amount" to „an amount".
+  it("does not pre-fill when editing an existing quantity", async () => {
+    renderSheet({ entry: { ...milch, unit: null } });
+    await userEvent.type(screen.getByLabelText("Menge"), "2"); // "1,5" -> "1,52"
+    expect(screen.getByLabelText("Einheit")).toHaveValue("");
   });
 });

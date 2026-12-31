@@ -139,6 +139,10 @@ export default async function ListDetailPage({ params }: Props) {
     unit: item.unit,
     category: item.category,
     checked: item.checked,
+    // The catalog row is already joined for the name; its default unit feeds the entry sheet's
+    // pre-fill (Slice 22a). The delta endpoint needs no such field: the poller only triggers a
+    // router.refresh(), which re-runs THIS mapping.
+    defaultUnit: item.catalogItem.defaultUnit,
   }));
 
   // What the derive sheet needs: the article IDENTITY as well as the display name, because a

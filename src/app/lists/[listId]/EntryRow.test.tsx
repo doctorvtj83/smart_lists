@@ -9,6 +9,7 @@ const milch: ListEntry = {
   name: "Milch",
   quantity: 1.5,
   unit: "l",
+  defaultUnit: "l",
   category: "Molkerei",
   checked: false,
 };

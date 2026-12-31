@@ -11,6 +11,7 @@ const entry = (id: string, name: string, category: string | null): ListEntry => 
   name,
   quantity: null,
   unit: null,
+  defaultUnit: null,
   category,
   checked: false,
 });
@@ -230,14 +231,17 @@ describe("ListBody — entry interaction", () => {
     renderBody({ updateAction });
 
     await userEvent.click(screen.getByRole("button", { name: "Milch bearbeiten" }));
-    await userEvent.type(screen.getByLabelText("Einheit"), "l");
+    // Edits KATEGORIE: this fixture has no quantity, and since Slice 22a EINHEIT is disabled
+    // without one (spec Q7). The point of the test — only the changed field travels — is the same.
+    await userEvent.clear(screen.getByLabelText("Kategorie"));
+    await userEvent.type(screen.getByLabelText("Kategorie"), "Kühlregal");
     await userEvent.click(screen.getByRole("button", { name: "Fertig" }));
 
     const formData = updateAction.mock.calls[0][1] as FormData;
     expect(formData.get("itemId")).toBe(milch.id);
-    expect(formData.get("unit")).toBe("l");
+    expect(formData.get("category")).toBe("Kühlregal");
     expect(formData.has("quantity")).toBe(false);
-    expect(formData.has("category")).toBe(false);
+    expect(formData.has("unit")).toBe(false);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
