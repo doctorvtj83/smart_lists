@@ -22,11 +22,27 @@ afterAll(async () => {
 });
 
 describe("toolDefinitions", () => {
+  it("offers all eight tools in the fixed order when recipes are on", () => {
+    expect(toolDefinitions({ recipesEnabled: true }).map((d) => d.name)).toEqual([
+      "get_project_overview",
+      "get_recent_completed_lists",
+      "get_suggestions",
+      "search_catalog",
+      "get_catalog",
+      "get_list",
+      "get_recipes",
+      "get_recipe",
+    ]);
+  });
+
   it("hides the recipe tools when recipes are off and keeps the fixed order", () => {
     expect(toolDefinitions({ recipesEnabled: false }).map((d) => d.name)).toEqual([
       "get_project_overview",
       "get_recent_completed_lists",
       "get_suggestions",
+      "search_catalog",
+      "get_catalog",
+      "get_list",
     ]);
   });
 

@@ -1,7 +1,10 @@
 import { ApiError } from "@/lib/http/errors";
 import { requireMembership } from "@/lib/projects/guard";
 import type { ToolCall, ToolDefinition } from "../llm/types";
+import { getCatalogTool, searchCatalogTool } from "./catalog";
+import { getListTool } from "./list";
 import { projectOverviewTool } from "./projectOverview";
+import { getRecipeTool, getRecipesTool } from "./recipes";
 import { recentListsTool } from "./recentLists";
 import { suggestionsTool } from "./suggestions";
 import { ToolArgumentError, type AgentTool, type ToolContext } from "./types";
@@ -20,6 +23,11 @@ export const ALL_TOOLS: AgentTool[] = [
   projectOverviewTool,
   recentListsTool,
   suggestionsTool,
+  searchCatalogTool,
+  getCatalogTool,
+  getListTool,
+  getRecipesTool,
+  getRecipeTool,
 ] as AgentTool[];
 
 /** The tools the model may use in this project: the recipe tools only while recipes are on. */
