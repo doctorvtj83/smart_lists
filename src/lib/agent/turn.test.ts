@@ -1,0 +1,114 @@
+import { PrismaClient } from "@prisma/client";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { ApiError } from "@/lib/http/errors";
+import { resetDb } from "@/test/reset-db";
+import { MAX_REQUEST_BYTES } from "./config";
+import { INVALID_HISTORY_MESSAGE } from "./history/validate";
+import { FakeLlm, fakeText, fakeToolCalls } from "./llm/fake";
+import { LlmUnavailableError } from "./llm/types";
+import { AGENT_UNAVAILABLE_MESSAGE, handleAgentTurn } from "./turn";
+
+const db = new PrismaClient();
+let projectId: string;
+let ownerId: string;
+let lines: string[];
+const log = (line: string) => lines.push(line);
+
+beforeEach(async () => {
+  await resetDb(db);
+  lines = [];
+  const owner = await db.user.create({ data: { googleSub: "g-o", email: "o@example.com" } });
+  const project = await db.project.create({ data: { name: "Haushalt", ownerId: owner.id } });
+  await db.membership.create({ data: { projectId: project.id, userId: owner.id, role: "owner" } });
+  await db.list.create({ data: { projectId: project.id, name: "Geheimer Listenname" } });
+  projectId = project.id;
+  ownerId = owner.id;
+});
+
+afterAll(async () => {
+  await db.$disconnect();
+});
+
+const body = (text: string, history: unknown[] = []) => JSON.stringify({ history, message: { text } });
+
+/** Expects the promise to reject with an ApiError of this status (and message, if given). */
+async function expectApiError(promise: Promise<unknown>, status: number, message?: string) {
+  const error = await promise.then(() => null, (e: unknown) => e);
+  expect(error).toBeInstanceOf(ApiError);
+  expect((error as ApiError).status).toBe(status);
+  if (message) expect((error as ApiError).message).toBe(message);
+}
+
+describe("handleAgentTurn", () => {
+  it("runs a turn for a member and returns reply and history", async () => {
+    const llm = new FakeLlm([fakeToolCalls([{ name: "get_project_overview", args: {} }]), fakeText("Du hast 1 Liste.")]);
+    const r = await handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("Was habe ich offen?"));
+    expect(r.reply).toBe("Du hast 1 Liste.");
+    expect(r.history[0]).toEqual({ role: "user", content: "Was habe ich offen?" });
+    expect(r.history.at(-1)).toEqual({ role: "assistant", content: "Du hast 1 Liste." });
+    // The tool really ran against the DB: its result names the list.
+    expect(JSON.stringify(r.history)).toContain("Geheimer Listenname");
+  });
+
+  it("answers a non-member with 404 and never calls the model", async () => {
+    const stranger = await db.user.create({ data: { googleSub: "g-s", email: "s@example.com" } });
+    const llm = new FakeLlm([fakeText("nie")]);
+    await expectApiError(handleAgentTurn({ db, llm, userId: stranger.id, log }, projectId, body("x")), 404);
+    expect(llm.requests).toHaveLength(0);
+  });
+
+  it("answers malformed JSON with 400 and an oversized body with 413", async () => {
+    const llm = new FakeLlm([]);
+    await expectApiError(handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, "{nope"), 400, "Ungültige Anfrage");
+    const huge = body("x", [{ role: "user", content: "ä".repeat(MAX_REQUEST_BYTES / 2 + 1) }]);
+    await expectApiError(handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, huge), 413, "Nachricht zu groß");
+  });
+
+  it("answers an invalid history with 400 and the invalid-history message", async () => {
+    const orphan = [{ role: "user", content: "a" }, { role: "tool", toolCallId: "x", content: "{}" }];
+    await expectApiError(
+      handleAgentTurn({ db, llm: new FakeLlm([]), userId: ownerId, log }, projectId, body("x", orphan)),
+      400,
+      INVALID_HISTORY_MESSAGE,
+    );
+  });
+
+  it("maps a provider failure to 502 'Assistent gerade nicht erreichbar' and logs outcome unavailable", async () => {
+    const llm = new FakeLlm([new LlmUnavailableError()]);
+    await expectApiError(handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("x")), 502, AGENT_UNAVAILABLE_MESSAGE);
+    expect(AGENT_UNAVAILABLE_MESSAGE).toBe("Assistent gerade nicht erreichbar");
+    expect(JSON.parse(lines[0])).toMatchObject({ event: "agent_turn", outcome: "unavailable", projectId });
+  });
+
+  it("logs outcome round_limit when the turn hits the limit", async () => {
+    const llm = new FakeLlm(Array.from({ length: 6 }, () => fakeToolCalls([{ name: "get_suggestions", args: {} }])));
+    await handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("x"));
+    expect(JSON.parse(lines[0])).toMatchObject({ outcome: "round_limit", rounds: 6 });
+  });
+
+  it("offers no recipe tools when the project has recipes off, and all when on", async () => {
+    const off = new FakeLlm([fakeText("ok")]);
+    await handleAgentTurn({ db, llm: off, userId: ownerId, log }, projectId, body("x"));
+    expect(off.requests[0].tools.map((t) => t.name)).not.toContain("get_recipes");
+
+    await db.project.update({ where: { id: projectId }, data: { recipesEnabled: true } });
+    const on = new FakeLlm([fakeText("ok")]);
+    await handleAgentTurn({ db, llm: on, userId: ownerId, log }, projectId, body("x"));
+    expect(on.requests[0].tools.map((t) => t.name)).toContain("get_recipes");
+  });
+
+  it("logs token counts but no message content", async () => {
+    const llm = new FakeLlm([
+      fakeToolCalls([{ name: "get_project_overview", args: {} }], { promptTokens: 100, completionTokens: 5, cachedTokens: 64 }),
+      fakeText("Du hast 1 Liste.", { promptTokens: 180, completionTokens: 9, cachedTokens: 64 }),
+    ]);
+    await handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("Was habe ich offen?"));
+    expect(lines).toHaveLength(1);
+    const entry = JSON.parse(lines[0]);
+    expect(entry).toMatchObject({ event: "agent_turn", outcome: "ok", rounds: 2, promptTokens: 280, completionTokens: 14, cachedTokens: 128, projectId });
+    expect(typeof entry.durationMs).toBe("number");
+    for (const content of ["Was habe ich offen?", "Du hast 1 Liste.", "Geheimer Listenname", "Haushalt"]) {
+      expect(lines[0]).not.toContain(content);
+    }
+  });
+});
