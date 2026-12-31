@@ -5,6 +5,7 @@ import { normalizeName } from "@/lib/catalog/normalize";
 import { compareArticleNames } from "@/lib/catalog/sort";
 import { ApiError } from "@/lib/http/errors";
 import { buildUnitLookup, parseEntryInput } from "@/lib/lists/parseEntryInput";
+import { unitForQuantity } from "@/lib/units/requireQuantity";
 import { isUuid } from "@/lib/validate";
 import type { RecipeLabels } from "./labels";
 
@@ -346,10 +347,20 @@ function assertValidRecipeQuantity(value: number | null | undefined): void {
   }
 }
 
-/** A blank unit is stored as null — "" would be a unit the row would then try to render. */
-function toStoredUnit(unit: string | null | undefined): string | null {
+/**
+ * The unit a recipe line may store.
+ *
+ * Two normalizations, in order:
+ *  1. A blank unit is stored as null — "" would be a unit the row would then try to render.
+ *  2. Slice 22a (spec Q1, §4): a line WITHOUT a quantity stores no unit at all. A unit describes an
+ *     amount; „Salz · Prise" without a number says nothing, and it would also be applied onto the
+ *     list as such. Every recipe writer (addRecipeItem incl. its upsert, updateRecipeItem, and
+ *     therefore addRecipeItemFromRow and deriveRecipe, which write through addRecipeItem) funnels
+ *     through here, so the rule lives in exactly one place for recipes.
+ */
+function toStoredUnit(quantity: number | null, unit: string | null | undefined): string | null {
   const trimmed = unit?.trim();
-  return trimmed ? trimmed : null;
+  return unitForQuantity(quantity, trimmed ? trimmed : null);
 }
 
 /**
@@ -379,7 +390,10 @@ export interface AddRecipeItemInput {
   catalogItemId: string;
   /** Per ONE unit of the recipe. Omitted or null = "just add it" (spec D4). */
   quantity?: number | null;
-  /** Omitted or null inherits the article's catalog default at apply time. */
+  /**
+   * Omitted or null inherits the article's catalog default at apply time — for a QUANTIFIED line.
+   * A line without a quantity stores and inherits no unit (Slice 22a, spec Q9).
+   */
   unit?: string | null;
 }
 
@@ -408,7 +422,8 @@ export async function addRecipeItem(
   if (!article) throw new ApiError(404, "Artikel nicht gefunden");
 
   const quantity = input.quantity ?? null;
-  const unit = toStoredUnit(input.unit);
+  // After `quantity`, because the unit is only kept next to one (Slice 22a).
+  const unit = toStoredUnit(quantity, input.unit);
 
   // Server-assigned max+1, the same contract as ListItem.sortIndex. `_max` returns null for an
   // empty recipe, which is why the nullish coalescing produces the first index of 0.
@@ -435,7 +450,10 @@ export interface UpdateRecipeItemInput {
   recipeItemId: string;
   /** null CLEARS the quantity — that is how an unquantified line is produced (spec §7). */
   quantity: number | null;
-  /** null clears the unit, so the article's catalog default applies at apply time. */
+  /**
+   * null clears the unit, so the article's catalog default applies at apply time — for a
+   * QUANTIFIED line. With `quantity: null` any unit is dropped (Slice 22a, spec Q1).
+   */
   unit: string | null;
 }
 
@@ -462,7 +480,7 @@ export async function updateRecipeItem(
 
   return db.recipeItem.update({
     where: { id: item.id },
-    data: { quantity: input.quantity, unit: toStoredUnit(input.unit) },
+    data: { quantity: input.quantity, unit: toStoredUnit(input.quantity, input.unit) },
   });
 }
 
