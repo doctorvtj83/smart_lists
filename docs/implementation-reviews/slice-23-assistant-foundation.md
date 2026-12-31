@@ -48,6 +48,15 @@ met, with two UAT caveats (§2, step 12). No schema change and no migration.
     (j) with a blank key: page 404, route 404, no nav entry ✔. As `uat-member`, (c) was checked **over
     HTTP (curl)**, not in the browser ✔.
 
+13. **Final review fix pass** (fresh reviewer, 0 Critical / 3 Important). (1) Only 400/404/413 offer
+    *Neuer Chat*. 500, 502, function timeouts and answers without a body offer *Erneut senden*. A 401
+    or a redirect to `/login` shows „Sitzung abgelaufen — bitte neu anmelden." and keeps the chat.
+    (2) `TURN_DEADLINE_MS = 85 000`: the loop starts no new round after it, so a turn
+    (85 s + one 30 s call) always ends inside `maxDuration = 120`. (3) A generation counter in
+    `AssistantChat` drops answers that arrive after *Neuer Chat* or after leaving the screen
+    (sign-out), so a discarded chat cannot come back. Each fix had a test that failed first. The
+    deferred minors are listed in the PR.
+
 ## 3. Core components built
 
 - `src/lib/agent/config.ts` — limits, `AGENT_MODEL`, `readAgentEnv`/`isAgentConfigured` (the key is the only switch).
@@ -81,7 +90,9 @@ met, with two UAT caveats (§2, step 12). No schema change and no migration.
 8. `validate.ts` — `if (!open.delete(message.toolCallId)) throw new InvalidHistory();`. The pairing rule
    providers enforce is checked here, with a sentence the user can act on.
 9. `AssistantChat.tsx` — `persist(key, { display, history, pending: { text: trimmed } });` **before**
-   `fetch`. That ordering is what makes a lost answer recoverable.
+   `fetch`. That ordering is what makes a lost answer recoverable. Its counterpart
+   `if (generation.current !== startedIn) return;` makes sure a late answer never revives a chat the
+   user already discarded.
 10. `route.ts` — `if (!env) return NextResponse.json({ error: "Nicht gefunden" }, { status: 404 });`, run
     before identity. A deployment without a key reveals nothing.
 
