@@ -90,7 +90,8 @@ describe("combineRecipeLines", () => {
     ["same unit sums", side(200, "g"), side(300, "g"), { quantity: 500, unit: "g" }],
     ["scale group converts", side(1, "kg"), side(500, "g"), { quantity: 1.5, unit: "kg" }],
     ["inherited unit kept inherited", side(1, null, "kg"), side(500, "g"), { quantity: 1.5, unit: null }],
-    ["both unquantified keeps survivor", side(null, "Prise"), side(null, "TL"), { quantity: null, unit: "Prise" }],
+    // Slice 22a (spec Q10): a line without a quantity carries no unit, so the combined bare line has none.
+    ["both unquantified carry no unit", side(null, "Prise"), side(null, "TL"), { quantity: null, unit: null }],
     ["quantified duplicate wins", side(null, null), side(5, "g"), { quantity: 5, unit: "g" }],
     ["quantified survivor wins", side(5, "g"), side(null, "Prise"), { quantity: 5, unit: "g" }],
   ])("%s", (_label, survivor, duplicate, expected) => {
@@ -103,11 +104,13 @@ describe("combineRecipeLines", () => {
 
 describe("freezeDuplicateUnit", () => {
   it.each([
-    ["explicit unit stays", "g", "Becher", "g", "g"],
-    ["inherits survivor default when equal", null, "Becher", "becher", null],
-    ["freezes a differing duplicate default", null, "Becher", "g", "Becher"],
-    ["nothing to freeze", null, null, "g", null],
-  ])("%s", (_l, lineUnit, dupDefault, finalDefault, expected) => {
-    expect(freezeDuplicateUnit(lineUnit, dupDefault, finalDefault)).toBe(expected);
+    ["explicit unit stays", 2, "g", "Becher", "g", "g"],
+    ["inherits survivor default when equal", 2, null, "Becher", "becher", null],
+    ["freezes a differing duplicate default", 2, null, "Becher", "g", "Becher"],
+    ["nothing to freeze", 2, null, null, "g", null],
+    // Slice 22a (spec Q10): a line without a quantity has no amount a frozen unit could protect.
+    ["no quantity, nothing to freeze", null, null, "Becher", "g", null],
+  ])("%s", (_l, lineQuantity, lineUnit, dupDefault, finalDefault, expected) => {
+    expect(freezeDuplicateUnit(lineQuantity, lineUnit, dupDefault, finalDefault)).toBe(expected);
   });
 });

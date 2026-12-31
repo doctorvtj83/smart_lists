@@ -336,6 +336,22 @@ describe("mergeCatalogArticles — recipes", () => {
   });
 });
 
+// Slice 22a (spec Q10): the freeze exists for „2" inheriting „Becher". A quantity-less line has no
+// amount to protect, so moving it must not write a unit onto it.
+describe("mergeCatalogArticles — a unit only with a quantity (Slice 22a)", () => {
+  it("moves a quantity-less duplicate recipe line without freezing a unit", async () => {
+    const quark = await makeArticle("Quark", { unit: "g" });
+    const quack = await makeArticle("Quack", { unit: "Becher" });
+    const recipe = await makeRecipe("Dessert");
+    await addLine(recipe.id, quack.id, null, null);
+
+    await mergeCatalogArticles(db, { projectId, fromId: quack.id, intoId: quark.id });
+
+    const [line] = await db.recipeItem.findMany({ where: { recipeId: recipe.id } });
+    expect(line).toMatchObject({ catalogItemId: quark.id, quantity: null, unit: null });
+  });
+});
+
 describe("mergeCatalogArticles — known limitation", () => {
   // KNOWN LIMITATION (documented, not endorsed): a survivor line with NO unit inherits the
   // article's default at apply time, and „no unit" cannot be frozen explicitly (null = inherit).

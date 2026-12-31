@@ -120,9 +120,11 @@ export function combineRecipeLines(
   survivor: RecipeLineSide,
   duplicate: RecipeLineSide,
 ): { quantity: number | null; unit: string | null } | null {
-  // Neither has a number: the survivor's line stands as it is.
+  // Neither has a number: one bare line survives, and since Slice 22a (spec Q10) it carries NO
+  // unit — a recipe line keeps a unit only next to a quantity (Q1), so the survivor's stored unit
+  // (possibly from before the migration) is not carried over.
   if (survivor.quantity === null && duplicate.quantity === null) {
-    return { quantity: null, unit: survivor.storedUnit };
+    return { quantity: null, unit: null };
   }
   // Exactly one has a number: the quantified side wins with ITS stored unit (Review Focus 3). A bare
   // wish („Salz") is covered by an amount („5 g Salz"), and a line without a number has no amount
@@ -157,12 +159,18 @@ export function combineRecipeLines(
  * the SURVIVOR's default, silently turning „2 Becher" into „2 g" (Review Focus 2). So when the
  * duplicate's default differs from what the line will inherit afterwards, it is frozen onto the
  * line. An explicit unit never changes.
+ *
+ * Slice 22a (spec Q10): a line WITHOUT a quantity gets nothing frozen onto it. The freeze protects
+ * an amount („2" meaning 2 Becher); a bare line has no amount, and the invariant „a unit only with a
+ * quantity" (Q1) forbids storing one there anyway. Checked first, so it wins over every rule below.
  */
 export function freezeDuplicateUnit(
+  lineQuantity: number | null,
   lineUnit: string | null,
   duplicateDefault: string | null,
   survivorFinalDefault: string | null,
 ): string | null {
+  if (lineQuantity === null) return null;
   if (lineUnit !== null) return lineUnit;
   if (duplicateDefault !== null && !unitsMatch(duplicateDefault, survivorFinalDefault)) {
     return duplicateDefault;
