@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth, signOut } from "@/auth";
 import { prisma } from "@/lib/db";
 import { getProjectNav } from "@/lib/projects/nav";
+import { isAgentConfigured } from "@/lib/agent/config";
 import { ProjectShell } from "@/components/nav/ProjectShell";
 
 // Next.js 16: a layout's dynamic params are a Promise and MUST be awaited.
@@ -59,6 +60,8 @@ export default async function ProjectLayout({ children, params }: Props) {
         // The session flag decides VISIBILITY only; /admin re-reads isAdmin live
         // from the database, so a stale token gets redirected there (Slice 9).
         isAdmin: Boolean(session!.user.isAdmin),
+        // Slice 23: a deployment setting, not a per-user one. The page re-checks and 404s.
+        agentEnabled: isAgentConfigured(),
       }}
       signOutAction={signOutAction}
     >

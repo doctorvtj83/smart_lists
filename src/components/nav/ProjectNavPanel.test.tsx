@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { usePathname } from "next/navigation";
 import { ProjectNavPanel } from "./ProjectNavPanel";
@@ -25,6 +25,7 @@ function renderPanel(overrides: Partial<Parameters<typeof ProjectNavPanel>[0]> =
     recipesEnabled: false,
     recipeLabelPlural: "Rezepte",
     isOwner: false,
+    agentEnabled: false,
     signOutAction: noop,
     ...overrides,
   };
@@ -139,6 +140,19 @@ describe("ProjectNavPanel", () => {
       "href",
       "/projects/p1/einstellungen",
     );
+  });
+
+  // Slice 23: the assistant exists only when it is configured (spec §2.2, §8).
+  it("shows „Assistent“ right below Katalog when the assistant is configured", () => {
+    renderPanel({ agentEnabled: true });
+    const labels = within(screen.getByRole("navigation")).getAllByRole("link").map((l) => l.textContent);
+    expect(labels.indexOf("Assistent")).toBe(labels.indexOf("Katalog") + 1);
+    expect(screen.getByRole("link", { name: /Assistent/ })).toHaveAttribute("href", "/projects/p1/assistent");
+  });
+
+  it("hides „Assistent“ when it is not configured", () => {
+    renderPanel({ agentEnabled: false });
+    expect(screen.queryByRole("link", { name: /Assistent/ })).toBeNull();
   });
 
   it("always offers Abmelden", () => {

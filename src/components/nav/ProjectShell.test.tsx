@@ -25,6 +25,7 @@ function renderShell() {
         recipesEnabled: false,
         recipeLabelPlural: "Rezepte",
         isOwner: true,
+        agentEnabled: false,
       }}
       signOutAction={noop}
     >

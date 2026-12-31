@@ -19,6 +19,8 @@ export interface ProjectNavPanelData {
   recipeLabelPlural: string;
   /** Whether the live project membership grants owner-only navigation entries. */
   isOwner: boolean;
+  /** Whether the project assistant is configured on this deployment (Slice 23). */
+  agentEnabled: boolean;
 }
 
 type ProjectShellProps = {
