@@ -151,7 +151,8 @@ describe("AssistantChat", () => {
   });
 
   it("puts the text back and offers „Erneut senden“ after a network error", async () => {
-    const fetchMock = vi.fn(async () => {
+    // Typed as fetch: an always-throwing body alone infers Promise<never>, which mockImplementationOnce rejects.
+    const fetchMock = vi.fn<typeof fetch>(async () => {
       throw new TypeError("Failed to fetch");
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -178,6 +179,38 @@ describe("AssistantChat", () => {
     expect(within(banner).getByRole("button", { name: "Erneut senden" })).toBeInTheDocument();
   });
 
+  // Final review: only a rejected REQUEST (400/404/413) makes a new chat the way out. Anything
+  // transient — a 500 from a DB hiccup, a function timeout without a JSON body — must offer a resend.
+  it("offers „Erneut senden“, not „Neuer Chat“, on a 500", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ error: "Interner Fehler" }, 500)));
+    renderChat();
+    await send("Hi");
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveTextContent("Interner Fehler");
+    expect(within(banner).getByRole("button", { name: "Erneut senden" })).toBeInTheDocument();
+  });
+
+  it("treats an answer without a JSON body (function timeout) as a lost answer", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("An error occurred", { status: 504 })));
+    renderChat();
+    await send("Hi");
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveTextContent("Antwort nicht angekommen");
+    expect(within(banner).getByRole("button", { name: "Erneut senden" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Nachricht" })).toHaveValue("Hi");
+  });
+
+  it("asks to sign in again when the session has expired, keeping the chat", async () => {
+    saveConversation(localStorage, KEY, { display: [{ id: "1", role: "user", text: "Frage" }], history: [], pending: null }, Date.now());
+    vi.stubGlobal("fetch", vi.fn(async () => json({ error: "Nicht angemeldet" }, 401)));
+    renderChat();
+    await send("Hi");
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveTextContent("Sitzung abgelaufen — bitte neu anmelden.");
+    expect(within(banner).queryByRole("button", { name: "Neuer Chat" })).toBeNull();
+    expect(screen.getByText("Frage")).toBeInTheDocument();
+  });
+
   it("offers „Neuer Chat“ when the server rejects the history", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: INVALID_HISTORY_MESSAGE }, 400)));
     renderChat();
@@ -198,6 +231,56 @@ describe("AssistantChat", () => {
     await waitFor(() => expect(screen.queryByText("Frage")).toBeNull());
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(screen.queryByRole("button", { name: "Neuer Chat" })).toBeNull();
+  });
+
+  // Final review: an answer that arrives after the chat was discarded must not bring it back.
+  it("keeps a chat discarded during a request discarded when the answer arrives", async () => {
+    saveConversation(localStorage, KEY, { display: [{ id: "1", role: "user", text: "Frage" }], history: [], pending: null }, Date.now());
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    renderChat();
+    await send("Hi");
+    await userEvent.click(screen.getByRole("button", { name: "Neuer Chat" }));
+    await userEvent.click(screen.getByRole("button", { name: /Chat verwerfen/ }));
+
+    answer(turnAnswer("Hi", "Späte Antwort"));
+    // Let the late response settle before asserting it changed nothing.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(screen.queryByText("Späte Antwort")).toBeNull();
+    expect(screen.queryByText("Frage")).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("can send in the new chat while the discarded request is still pending", async () => {
+    const answers: Array<(r: Response) => void> = [];
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve)));
+    vi.stubGlobal("fetch", fetchMock);
+    renderChat();
+    await send("Alt");
+    await userEvent.click(screen.getByRole("button", { name: "Neuer Chat" }));
+    await userEvent.click(screen.getByRole("button", { name: /Chat verwerfen/ }));
+    await send("Neu");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // The old answer arrives first and must neither show nor unlock anything; then the new one.
+    answers[0](turnAnswer("Alt", "Alte Antwort"));
+    answers[1](turnAnswer("Neu", "Neue Antwort"));
+    expect(await screen.findByText("Neue Antwort")).toBeInTheDocument();
+    expect(screen.queryByText("Alte Antwort")).toBeNull();
+  });
+
+  // Sign-out clears storage and navigates away (soft navigation: the JS context lives on), so a
+  // request still in flight must not write the conversation back under the old key.
+  it("does not save an answer that arrives after the screen was left", async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    const { unmount } = renderChat();
+    await send("Hi");
+    unmount();
+    localStorage.clear(); // what SignOutForm does
+    answer(turnAnswer("Hi", "Späte Antwort"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 
   it("works when storage is unavailable", async () => {

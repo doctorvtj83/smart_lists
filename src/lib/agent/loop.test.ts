@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HISTORY_TOKEN_BUDGET, MAX_TOOL_ROUNDS, TOOL_RESULT_MARKER_THRESHOLD } from "./config";
+import { HISTORY_TOKEN_BUDGET, MAX_TOOL_ROUNDS, TOOL_RESULT_MARKER_THRESHOLD, TURN_DEADLINE_MS } from "./config";
 import { parseTurnRequest } from "./history/validate";
 import { assistant, toolTurn, user } from "./history/fixtures";
 import { FakeLlm, fakeText, fakeToolCalls } from "./llm/fake";
@@ -153,5 +153,30 @@ describe("runTurn", () => {
   it("propagates LlmUnavailableError", async () => {
     const llm = new FakeLlm([new LlmUnavailableError()]);
     await expect(runTurn({ llm, ctx, history: [], text: "x", runTool: fakeRunner().runTool })).rejects.toBeInstanceOf(LlmUnavailableError);
+  });
+  // Final review: 6 rounds × a 30 s call timeout exceed the route's maxDuration of 120 s. The loop
+  // starts no new round once TURN_DEADLINE_MS have passed, so the turn ends with an answer and a
+  // valid history instead of being killed by the platform.
+  it("starts no new round after the turn deadline and answers with the fixed reply", async () => {
+    const calls = Array.from({ length: MAX_TOOL_ROUNDS }, (_, i) =>
+      fakeToolCalls([{ id: `c${i}`, name: "get_project_overview", args: {} }]),
+    );
+    const llm = new FakeLlm(calls);
+    const { runTool } = fakeRunner();
+    // Each clock read advances 50 s: start 0, after round 1 → 50 s, after round 2 → 100 s.
+    let t = -50_000;
+    const clock = () => (t += 50_000);
+    const r = await runTurn({ llm, ctx, history: [], text: "Hi", runTool, clock });
+    expect(TURN_DEADLINE_MS).toBeLessThan(100_000);
+    expect(r.usage.rounds).toBe(2);
+    expect(r.hitRoundLimit).toBe(true);
+    expect(r.reply).toBe(ROUND_LIMIT_REPLY);
+    expect(() => parseTurnRequest({ history: r.history, message: { text: "weiter" } })).not.toThrow();
+  });
+
+  it("keeps the deadline below maxDuration minus one call timeout", async () => {
+    const { LLM_TIMEOUT_MS } = await import("./config");
+    // A round started just before the deadline may still take a full call timeout (plus tools).
+    expect(TURN_DEADLINE_MS + LLM_TIMEOUT_MS).toBeLessThanOrEqual(120_000 - 5_000);
   });
 });

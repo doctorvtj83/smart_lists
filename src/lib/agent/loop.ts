@@ -3,6 +3,7 @@ import {
   MAX_OUTPUT_TOKENS,
   MAX_TOOL_ROUNDS,
   TOOL_RESULT_MARKER_THRESHOLD,
+  TURN_DEADLINE_MS,
 } from "./config";
 import { applyMarkers, formatMarker, trimHistory } from "./history/shape";
 import type { ChatMessage, Llm, ToolCall } from "./llm/types";
@@ -10,7 +11,10 @@ import { SYSTEM_PROMPT } from "./prompt";
 import { runToolCall, toolDefinitions, type ToolOutcome } from "./tools/registry";
 import type { ToolContext } from "./tools/types";
 
-/** The fixed answer when a turn needs more than MAX_TOOL_ROUNDS model calls (spec §2.4 point 3). */
+/**
+ * The fixed answer when a turn needs more than MAX_TOOL_ROUNDS model calls (spec §2.4 point 3) — or
+ * runs past TURN_DEADLINE_MS: to the user both mean "too much at once".
+ */
 export const ROUND_LIMIT_REPLY = "Das war zu viel auf einmal — versuch es in kleineren Schritten.";
 /** The fixed answer when the model returns neither text nor tool calls. */
 export const EMPTY_REPLY = "Dazu habe ich gerade keine Antwort — formuliere es bitte anders.";
@@ -44,7 +48,7 @@ export interface TurnResult {
  * the next round and corrects (they count toward the limit).
  *
  * `runTool` is a dependency-injection seam for tests (parallelism, error feedback); production uses
- * runToolCall. LlmUnavailableError and ApiError (revoked membership) propagate to the route.
+ * runToolCall. `clock` is the same kind of seam for the turn deadline; production uses Date.now. LlmUnavailableError and ApiError (revoked membership) propagate to the route.
  */
 export async function runTurn(input: {
   llm: Llm;
@@ -52,9 +56,13 @@ export async function runTurn(input: {
   history: ChatMessage[];
   text: string;
   runTool?: (ctx: ToolContext, call: ToolCall) => Promise<ToolOutcome>;
+  clock?: () => number;
 }): Promise<TurnResult> {
   const { llm, ctx, text } = input;
   const runTool = input.runTool ?? runToolCall;
+  const clock = input.clock ?? Date.now;
+  // Read once at the start; every later round compares against it (TURN_DEADLINE_MS).
+  const startedAt = clock();
   // Append-only: the history from the device goes first, unchanged, so the request prefix matches
   // the previous turn's and the provider can serve it from its cache (spec §6.2).
   const messages: ChatMessage[] = [...input.history, { role: "user", content: text }];
@@ -87,6 +95,9 @@ export async function runTurn(input: {
       messages.push({ role: "tool", toolCallId: outcome.toolCallId, content: outcome.content });
       if (outcome.summary !== null) markers.set(outcome.toolCallId, formatMarker(outcome.name, outcome.summary));
     }
+    // Checked only between rounds, after the tool results are in: the history stays well-formed
+    // (every call answered), and the fixed reply below closes the turn like the round limit does.
+    if (clock() - startedAt >= TURN_DEADLINE_MS) break;
   }
 
   const hitRoundLimit = reply === null;

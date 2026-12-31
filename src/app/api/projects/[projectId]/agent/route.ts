@@ -15,8 +15,9 @@ import { createOpenRouterLlm } from "@/lib/agent/llm/openrouter";
 import { handleAgentTurn } from "@/lib/agent/turn";
 
 // A turn may make up to MAX_TOOL_ROUNDS model calls. 120 s covers a slow multi-round turn and is
-// within Vercel's Fluid-compute limit on every plan (docs/agent/slice-23-spike.md). Must be a
-// literal: Next reads route segment config statically.
+// within Vercel's Fluid-compute limit on every plan (docs/agent/slice-23-spike.md). The loop's
+// TURN_DEADLINE_MS keeps a turn inside it (config.ts). Must be a literal: Next reads route segment
+// config statically.
 export const maxDuration = 120;
 
 // Next.js 16 App Router: a dynamic route's `params` is a Promise and MUST be awaited.
