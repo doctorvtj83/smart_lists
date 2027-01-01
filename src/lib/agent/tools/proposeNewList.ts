@@ -33,7 +33,7 @@ export const proposeNewListTool: AgentTool<NewListArgs, ProposalToolResult> = {
   definition: {
     name: "propose_new_list",
     description:
-      "Proposes a new list with entries (and optionally recipes to add) as a CARD in the chat that the user confirms with „Übernehmen“. Nothing is written by this call. Entries are matched against the project's catalog; use the catalog's names where possible.",
+      "Proposes a new list with entries (and optionally recipes to add) as a CARD in the chat that the user confirms with „Übernehmen“. Nothing is written by this call. Entries are matched against the project's catalog; use the catalog's names where possible. A card holds at most 100 entries; for more, put the first 100 on this card and propose the rest with propose_add_entries once the card was übernommen (its list id is in the [Karten: …] note). Never drop entries silently.",
     parameters: {
       type: "object",
       properties: {

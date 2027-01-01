@@ -61,7 +61,7 @@ describe("POST /api/projects/[projectId]/agent/apply", () => {
     const request = new Request("http://localhost/apply", {
       method: "POST",
       body: "{}",
-      headers: { "content-length": "70000" },
+      headers: { "content-length": "200000" },
     });
     const text = vi.spyOn(request, "text");
     const response = await POST(request, { params: Promise.resolve({ projectId }) });

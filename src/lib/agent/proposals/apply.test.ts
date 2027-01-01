@@ -608,7 +608,7 @@ describe("handleApply", () => {
     ["a string quantity", body({ entries: [{ itemId: randomUUID(), name: "Milch", catalogItemId: null, quantity: "2", unit: null, category: null }] })],
     ["a negative quantity", body({ entries: [{ itemId: randomUUID(), name: "Milch", catalogItemId: null, quantity: -1, unit: null, category: null }] })],
     ["a non-uuid item id", body({ entries: [{ itemId: "x", name: "Milch", catalogItemId: null, quantity: null, unit: null, category: null }] })],
-    ["51 entries", body({ entries: Array.from({ length: 51 }, () => ({ itemId: randomUUID(), name: "a", catalogItemId: null, quantity: null, unit: null, category: null })) })],
+    ["101 entries", body({ entries: Array.from({ length: 101 }, () => ({ itemId: randomUUID(), name: "a", catalogItemId: null, quantity: null, unit: null, category: null })) })],
   ])("rejects %s with 400 Ungültiger Vorschlag", async (_label, raw) => {
     await expect(handleApply({ db, userId: ownerId }, projectId, raw)).rejects.toMatchObject({
       status: 400,

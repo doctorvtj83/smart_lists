@@ -108,8 +108,12 @@ export const RECENT_LISTS_MAX = 10;
 export const HISTORY_TRIM_MESSAGES = 200;
 /** Below the request cap so history plus one maximal UTF-8 user message fits the next request. */
 export const HISTORY_TRIM_BYTES = 256 * 1024;
-/** A proposal card carries at most this many entries/lines (keeps the card and the apply body small). */
-export const MAX_PROPOSAL_LINES = 50;
+/**
+ * A proposal card carries at most this many entries/lines (keeps the card and the apply body small).
+ * Owner decision 2027-01-01: raised from 50 to 100. One constant for BOTH the tool side
+ * (parseLineInputs) and the apply side (parseApply reuses parseLineInputs).
+ */
+export const MAX_PROPOSAL_LINES = 100;
 /**
  * A new-list card attaches at most this many recipes. One constant for BOTH the propose_new_list
  * tool and the apply-body parser, so valid tool output can never become an unapplicable card.
@@ -132,10 +136,11 @@ export const MAX_CARD_EVENTS = 20;
 /** Longest card title kept in a card-event note (the title is user-visible text echoed to the model). */
 export const MAX_CARD_EVENT_TITLE_CHARS = 120;
 /**
- * The apply route refuses a body above this many bytes (413). 50 lines of the longest legal fields
- * still fit; anything bigger is not a card the UI could have produced.
+ * The apply route refuses a body above this many bytes (413). 100 lines of the longest legal
+ * fields (~620 bytes each as ASCII JSON) plus 50 recipes still fit; anything bigger is not a card
+ * the UI could have produced. A realistic 100-line card is ~15 KiB.
  */
-export const MAX_APPLY_REQUEST_BYTES = 64 * 1024;
+export const MAX_APPLY_REQUEST_BYTES = 128 * 1024;
 
 // ---------------------------------------------------------------------------
 // Environment

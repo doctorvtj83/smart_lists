@@ -29,6 +29,12 @@ describe("SYSTEM_PROMPT", () => {
     }
   });
 
+  it("explains the 100-item card limit and the follow-up through the card-event note", () => {
+    for (const phrase of ["at most 100 items", "never drop items silently", "how many remain", "propose_add_entries", "übernommen als Liste", "do not guess an id"]) {
+      expect(SYSTEM_PROMPT).toContain(phrase);
+    }
+  });
+
   it("names get_project_overview as the source of today's date", () => {
     expect(SYSTEM_PROMPT).toMatch(/get_project_overview[^.]*today/);
   });

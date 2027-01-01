@@ -5,7 +5,7 @@ import { MAX_LIST_NAME_LENGTH } from "@/lib/lists/lists";
 import { MAX_RECIPE_COUNT } from "@/lib/recipes/expand";
 import { MAX_RECIPE_NAME_LENGTH } from "@/lib/recipes/recipes";
 import { isUuid } from "@/lib/validate";
-import { MAX_CATALOG_CHANGES, MAX_PROPOSAL_LINES, MAX_PROPOSAL_RECIPES } from "../config";
+import { MAX_CATALOG_CHANGES, MAX_PROPOSAL_RECIPES } from "../config";
 import { parseLineInputs } from "../tools/proposeArgs";
 import { ToolArgumentError } from "../tools/types";
 import type { ApplyEntry, ApplyRequest, CatalogChangeRequest } from "./types";

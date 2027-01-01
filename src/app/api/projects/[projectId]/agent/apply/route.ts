@@ -15,7 +15,7 @@ import { contentLengthExceeds } from "@/lib/agent/bodyLimit";
 import { MAX_APPLY_REQUEST_BYTES, readAgentEnv } from "@/lib/agent/config";
 import { handleApply } from "@/lib/agent/proposals/apply";
 
-// A 50-entry list is 50 SEQUENTIAL add_item calls (each derives the next sortIndex), so it can take
+// A 100-entry list is 100 SEQUENTIAL add_item calls (each derives the next sortIndex), so it can take
 // a while on a cold database. Must be a literal: Next reads route segment config statically.
 export const maxDuration = 60;
 

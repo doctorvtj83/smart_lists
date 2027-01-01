@@ -6,7 +6,7 @@ import { proposeCatalogChangesTool } from "./proposeCatalogChanges";
 import { proposeNewListTool } from "./proposeNewList";
 import { proposeRecipeTool } from "./proposeRecipe";
 import { randomUUID } from "node:crypto";
-import { MAX_CATALOG_CHANGES_PER_CARD, MAX_PROPOSAL_RECIPES } from "../config";
+import { MAX_CATALOG_CHANGES_PER_CARD, MAX_PROPOSAL_LINES, MAX_PROPOSAL_RECIPES } from "../config";
 import { ToolArgumentError, type ToolContext } from "./types";
 
 const db = new PrismaClient();
@@ -61,10 +61,25 @@ describe("propose_new_list", () => {
     // pass a finiteness check done BEFORE rounding and later serialise to null in JSON.
     ["a huge quantity (1e308)", { name: "X", entries: [{ name: "Milch", quantity: 1e308 }] }],
     ["Number.MAX_VALUE", { name: "X", entries: [{ name: "Milch", quantity: Number.MAX_VALUE }] }],
-    ["51 entries", { name: "X", entries: Array.from({ length: 51 }, (_, i) => ({ name: `a${i}` })) }],
-    ["no entries and no recipes", { name: "X", entries: [] }],
+        ["no entries and no recipes", { name: "X", entries: [] }],
   ])("rejects %s", (_label, raw) => {
     expect(() => proposeNewListTool.parseArgs(raw)).toThrow(ToolArgumentError);
+  });
+
+  it("accepts exactly MAX_PROPOSAL_LINES entries and rejects one more with an actionable German error", () => {
+    const entries = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `a${i}` }));
+    expect(MAX_PROPOSAL_LINES).toBe(100);
+    expect(proposeNewListTool.parseArgs({ name: "X", entries: entries(100) }).entries).toHaveLength(100);
+    let error: unknown;
+    try {
+      proposeNewListTool.parseArgs({ name: "X", entries: entries(101) });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ToolArgumentError);
+    expect((error as Error).message).toMatch(/höchstens 100 Einträge/);
+    expect((error as Error).message).toMatch(/Folgekarte/);
+    expect((error as Error).message).toMatch(/stillschweigend/);
   });
 
   it("caps recipes at MAX_PROPOSAL_RECIPES (same limit as the apply parser)", () => {
