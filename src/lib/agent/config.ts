@@ -108,6 +108,11 @@ export const RECENT_LISTS_MAX = 10;
 export const MAX_PROPOSAL_LINES = 50;
 /** A catalog card carries at most this many changes. */
 export const MAX_CATALOG_CHANGES = 20;
+/**
+ * The apply route refuses a body above this many bytes (413). 50 lines of the longest legal fields
+ * still fit; anything bigger is not a card the UI could have produced.
+ */
+export const MAX_APPLY_REQUEST_BYTES = 64 * 1024;
 
 // ---------------------------------------------------------------------------
 // Environment
