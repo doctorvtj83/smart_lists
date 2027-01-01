@@ -10,8 +10,7 @@ lines off, corrects a name, or taps a „ähnlich: X" chip, and then presses *Ü
 (`createList`, `applyOperation(add_item)`, `applyRecipesToList`, `createRecipe`/`addRecipeItem`,
 `updateCatalogArticle`, `mergeCatalogArticles`). The slice also closes the five Slice 23 carry-overs.
 
-The slice goal is met. The implementation is split over six stacked PRs (#26–#31) plus two follow-up fix PRs found in manual testing (#33, #34); the merge order is
-#28, #26, #27, #29, #30, #31, #33, #34. Three caveats are stated honestly:
+The slice goal is met. It was built as stacked PRs (#26–#31, plus follow-up fixes #33 and #34 found in manual testing; #26 and #28 were merged separately) and then consolidated into ONE PR, #35, which replaces #27 and #29–#34. Three caveats are stated honestly:
 
 - **A known, accepted limit in the apply retry rule.** A merge leaves no tombstone, so the server cannot
   tell "this article was merged away by my own earlier attempt" from "this id never existed". A source id
@@ -22,7 +21,7 @@ The slice goal is met. The implementation is split over six stacked PRs (#26–#
 - **Recipe quantities are per batch, not per portion**, because the prompt says "one portion or one batch,
   whichever the recipe defines".
 
-Test state on the integrated branch (`polly/s24-chat`, PR #31): `npm test` 141 files / 1522 tests pass;
+Test state on the consolidated branch (PR #35, final commit): `npm test` 142 files / 1547 tests pass (the UAT below ran earlier, on `polly/s24-chat`, before #33, #34 and the consolidation review fixes);
 lint 0 errors (14 inherited warnings in `ListBody.test.tsx`); `tsc --noEmit` exit 0; `npm run build` exit 0.
 No migration is part of this slice.
 
@@ -150,3 +149,13 @@ It connects forward as follows:
   cards stay applicable), the prompt says "clearest first, say how many remain, offer the next batch", and the
   truncation reply suggests a smaller step. Not done: raising `MAX_OUTPUT_TOKENS`, and a server-side duplicate finder
   (the current similarity rule would miss e.g. Apfel/Äpfel).
+
+- **Consolidation review (PR #35).** An integration review of the merged branch found two real defects, both fixed
+  before merge: a recipe card whose only line was switched off left *Übernehmen* enabled although the server rejects
+  an empty recipe, and `propose_new_list` had no recipe-count cap although the apply route rejects more than 50
+  (`MAX_PROPOSAL_RECIPES`). Owner decision on long lists: a card now holds up to **100 items** (`MAX_PROPOSAL_LINES`,
+  shared by the tools and the apply route); for more, the model puts the first 100 on the card and adds the rest with a
+  follow-up `propose_add_entries` card once the first card is applied (the card-event note then carries the list id).
+  `MAX_APPLY_REQUEST_BYTES` went to 128 KiB so a worst-case card (100 lines, 50 recipes) fits. **Not measured:** the
+  apply route's `maxDuration` is 60 s and a 100-item card means 100 sequential `add_item` calls; this has not been
+  timed against Neon.
