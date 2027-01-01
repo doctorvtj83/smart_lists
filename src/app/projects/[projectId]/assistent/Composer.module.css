@@ -1,0 +1,56 @@
+/* The composer: field and send button in one rounded bar (spec §8; built from tokens, no handoff). */
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-control-border);
+  border-radius: 22px;
+}
+
+.composer:focus-within {
+  border-color: var(--color-accent);
+}
+
+/* 16px is the iOS focus-zoom floor (src/test/ios-input-zoom.test.ts), not a design preference. */
+.input {
+  flex: 1;
+  min-width: 0;
+  /* About six lines, then the field scrolls instead of pushing the chat off the screen. */
+  max-height: 140px;
+  padding: 7px 0;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--color-text-primary);
+  background: none;
+  border: none;
+  outline: none;
+  resize: none;
+}
+
+.input::placeholder {
+  color: var(--color-text-placeholder);
+}
+
+/* A 44px circle: the tap-target rule (src/test/touch-targets.test.ts). */
+.send {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  height: 44px;
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  border: none;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.send:disabled {
+  background: var(--color-border-strong);
+  cursor: default;
+}

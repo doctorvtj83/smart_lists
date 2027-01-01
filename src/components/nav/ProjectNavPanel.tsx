@@ -12,6 +12,7 @@ import {
   Library,
   ListChecks,
   LogOut,
+  MessagesSquare,
   Plus,
   Settings,
   Shield,
@@ -21,6 +22,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Icon } from "@/components/ui/Icon";
+import { SignOutForm } from "./SignOutForm";
 import styles from "./ProjectNavPanel.module.css";
 
 /** The minimum the switcher needs about a project the user belongs to. */
@@ -45,6 +47,8 @@ type ProjectNavPanelProps = {
   recipeLabelPlural: string;
   /** Owner-only entries (Einstellungen). Visibility only — the route re-checks with requireOwner. */
   isOwner: boolean;
+  /** Whether the assistant is configured (Slice 23). Visibility only — the page and route 404 without it. */
+  agentEnabled: boolean;
   /** Server Action; passed down so the panel never touches auth itself. */
   signOutAction: () => Promise<void>;
   /** The mobile drawer passes its close(); the desktop sidebar passes nothing. */
@@ -83,6 +87,7 @@ export function ProjectNavPanel({
   recipesEnabled,
   recipeLabelPlural,
   isOwner,
+  agentEnabled,
   signOutAction,
   onNavigate,
 }: ProjectNavPanelProps) {
@@ -107,6 +112,11 @@ export function ProjectNavPanel({
       ? [{ label: recipeLabelPlural, href: `/projects/${projectId}/rezepte`, glyph: BookOpen }]
       : []),
     { label: "Katalog", href: `/projects/${projectId}/katalog`, glyph: Library },
+    // Slice 23: the assistant sits directly below Katalog (spec §8) and exists only when the app's
+    // OpenRouter key is configured — a deployment without one shows no broken entry (spec §2.2).
+    ...(agentEnabled
+      ? [{ label: "Assistent", href: `/projects/${projectId}/assistent`, glyph: MessagesSquare }]
+      : []),
     { label: "Mitglieder", href: `/projects/${projectId}/mitglieder`, glyph: Users, count: memberCount },
     // Ruling R2: the settings screen is otherwise unreachable. Owner-only visibility mirrors its
     // requireOwner guard — a member sees no entry, and the route redirects them if they guess it.
@@ -236,12 +246,13 @@ export function ProjectNavPanel({
 
       {/* A form, not a link: signing out is a mutation, and the Server Action
           keeps the session handling on the server. */}
-      <form action={signOutAction}>
+      {/* SignOutForm also discards the assistant's chats on this device (Slice 23, A4). */}
+      <SignOutForm action={signOutAction}>
         <button type="submit" className={styles.signOut}>
           <Icon icon={LogOut} size={17} className={styles.entryIcon} />
           <span className={styles.entryLabel}>Abmelden</span>
         </button>
-      </form>
+      </SignOutForm>
     </nav>
   );
 }

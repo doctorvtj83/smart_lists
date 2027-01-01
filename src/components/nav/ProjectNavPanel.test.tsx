@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { usePathname } from "next/navigation";
 import { ProjectNavPanel } from "./ProjectNavPanel";
@@ -25,6 +25,7 @@ function renderPanel(overrides: Partial<Parameters<typeof ProjectNavPanel>[0]> =
     recipesEnabled: false,
     recipeLabelPlural: "Rezepte",
     isOwner: false,
+    agentEnabled: false,
     signOutAction: noop,
     ...overrides,
   };
@@ -141,10 +142,33 @@ describe("ProjectNavPanel", () => {
     );
   });
 
+  // Slice 23: the assistant exists only when it is configured (spec §2.2, §8).
+  it("shows „Assistent“ right below Katalog when the assistant is configured", () => {
+    renderPanel({ agentEnabled: true });
+    const labels = within(screen.getByRole("navigation")).getAllByRole("link").map((l) => l.textContent);
+    expect(labels.indexOf("Assistent")).toBe(labels.indexOf("Katalog") + 1);
+    expect(screen.getByRole("link", { name: /Assistent/ })).toHaveAttribute("href", "/projects/p1/assistent");
+  });
+
+  it("hides „Assistent“ when it is not configured", () => {
+    renderPanel({ agentEnabled: false });
+    expect(screen.queryByRole("link", { name: /Assistent/ })).toBeNull();
+  });
+
   it("always offers Abmelden", () => {
     renderPanel();
 
     expect(screen.getByRole("button", { name: "Abmelden" })).toBeInTheDocument();
+  });
+
+  // Slice 23, decision A4: signing out discards the assistant's conversation on this device at once.
+  it("discards stored assistant conversations on Abmelden", async () => {
+    localStorage.setItem("smartlists.agent.v1.u1.p1", "{}");
+    renderPanel();
+
+    await userEvent.click(screen.getByRole("button", { name: "Abmelden" }));
+
+    expect(localStorage.getItem("smartlists.agent.v1.u1.p1")).toBeNull();
   });
 
   // The mobile drawer must close behind a tapped link; the desktop sidebar passes
