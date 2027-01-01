@@ -26,7 +26,8 @@ describe("fitWithin", () => {
 function fakeCodec(lengths: number[], size = { width: 4032, height: 3024 }) {
   const close = vi.fn();
   const image: DecodedImage = { ...size, close };
-  const encodeJpeg = vi.fn(async (_i: DecodedImage, _w: number, _h: number, _q: number) => {
+  // Typed through the codec's own signature, so the mock's calls keep (image, w, h, quality).
+  const encodeJpeg = vi.fn<ImageCodec["encodeJpeg"]>(async () => {
     const length = lengths.shift() ?? 10;
     return "data:image/jpeg;base64," + "A".repeat(length);
   });
