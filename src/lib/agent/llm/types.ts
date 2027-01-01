@@ -27,13 +27,22 @@ export interface ToolCall {
 /**
  * One message of a conversation as it is sent to the model and stored on the device.
  *
- * Image parts are deliberately absent: photo input is Slice 25, which widens `user.content`.
+ * `user.content` is a plain string everywhere a history is STORED or RETURNED (spec §6.1: the device
+ * never keeps an image). The part-array form exists only inside one turn's model calls, where
+ * `buildUserMessage` (loop.ts) attaches the turn's photo (Slice 25); `stripPhotoParts` swaps it for
+ * a text marker before the history leaves the turn.
  */
 export type ChatMessage =
-  | { role: "user"; content: string }
+  | { role: "user"; content: string | UserContentPart[] }
   /** `content` is null when the model answered with tool calls only. */
   | { role: "assistant"; content: string | null; toolCalls?: ToolCall[] }
   | { role: "tool"; toolCallId: string; content: string };
+
+/**
+ * One part of a user message that carries a photo (Slice 25, decision A6): text, or one image as a
+ * `data:image/jpeg;base64,…` URL. Our own shape, not the OpenAI SDK's; the adapter translates.
+ */
+export type UserContentPart = { type: "text"; text: string } | { type: "image"; dataUrl: string };
 
 /** What the model is told about one tool: name, purpose and a JSON Schema for its arguments. */
 export interface ToolDefinition {

@@ -29,7 +29,9 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 describe("agent route early size check", () => {
   it("rejects oversized content-length before authentication or reading the body", async () => {
     vi.stubEnv("OPENROUTER_APP_API_KEY", "test-key");
-    const request = new Request("https://example.test", { method: "POST", headers: { "content-length": "600000" } });
+    // Slice 25 raised MAX_REQUEST_BYTES to 2 MiB (photos), so the declared length must exceed THAT
+    // now; 600000 is still the apply route's rejection case (its cap stays 512 KiB).
+    const request = new Request("https://example.test", { method: "POST", headers: { "content-length": "2200000" } });
     const read = vi.spyOn(request, "text");
     const response = await POST(request, { params: Promise.resolve({ projectId: "p" }) });
     expect(response.status).toBe(413);

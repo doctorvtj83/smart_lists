@@ -4,9 +4,10 @@ import type {
   ChatCompletionCreateParamsNonStreaming,
   ChatCompletionMessageParam,
   ChatCompletionTool,
+  ChatCompletionUserMessageParam,
 } from "openai/resources/chat/completions";
 import { AGENT_REASONING_EFFORT, LLM_TIMEOUT_MS } from "../config";
-import { LlmUnavailableError, type ChatMessage, type Llm, type LlmResponse, type ToolCall } from "./types";
+import { LlmUnavailableError, type ChatMessage, type Llm, type LlmResponse, type ToolCall, type UserContentPart } from "./types";
 
 /**
  * The OpenRouter adapter behind the provider port (spec §2.1) — the ONLY file that knows which
@@ -35,6 +36,23 @@ type OpenRouterParams = ChatCompletionCreateParamsNonStreaming & {
 };
 
 /**
+ * Translates a user message's content into the wire format (Slice 25).
+ *
+ * A string passes through unchanged (every text-only turn, byte-identical to before). A part array
+ * maps `text` to a text part and `image` to an `image_url` part whose URL is the data URL itself:
+ * the photo never gets a public URL, it travels inside the request. Order is kept, because the
+ * model reads the parts in sequence.
+ */
+export function toOpenAiUserContent(content: string | UserContentPart[]): ChatCompletionUserMessageParam["content"] {
+  if (typeof content === "string") return content;
+  return content.map((part) =>
+    part.type === "text"
+      ? { type: "text" as const, text: part.text }
+      : { type: "image_url" as const, image_url: { url: part.dataUrl } },
+  );
+}
+
+/**
  * Translates our messages into the OpenAI wire format, system prompt first.
  *
  * The system prompt goes first because it never changes: providers cache the longest identical
@@ -46,7 +64,7 @@ export function toOpenAiMessages(system: string, messages: ChatMessage[]): ChatC
     ...messages.map((message): ChatCompletionMessageParam => {
       switch (message.role) {
         case "user":
-          return { role: "user", content: message.content };
+          return { role: "user", content: toOpenAiUserContent(message.content) };
         case "tool":
           return { role: "tool", tool_call_id: message.toolCallId, content: message.content };
         case "assistant":
