@@ -1,8 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
 import { PrismaClient } from "@prisma/client";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "@/test/reset-db";
+import { dropUnitChecks, restoreUnitChecks, runMigration } from "./migrationSql";
 
 /**
  * Tests the Slice 22a phase 1 DATA migration (spec §6) against real rows.
@@ -11,26 +10,13 @@ import { resetDb } from "@/test/reset-db";
  * empty, so an UPDATE-only migration has nothing to act on there and could be wrong without any
  * test noticing. This test seeds violating and compliant rows first, then runs the migration's own
  * SQL — read from the committed file, so the test can never drift from what production will run.
+ *
+ * Since phase 2 the test branch carries the CHECK constraints, which reject exactly the rows this
+ * test must seed. So each test first drops them (the database as production had it between
+ * phase 1 and phase 2) and afterEach restores them by running the real phase 2 migration.
+ * The statement reader lives in ./migrationSql (shared with the phase 2 test).
  */
 const db = new PrismaClient();
-
-/** The committed migration.sql, found by its name suffix (the timestamp prefix is generated). */
-function migrationStatements(): string[] {
-  const dir = path.join(process.cwd(), "prisma", "migrations");
-  const folder = readdirSync(dir).find((name) => name.endsWith("_unit_requires_quantity_cleanup"));
-  if (!folder) throw new Error("unit_requires_quantity_cleanup migration not found");
-  const sql = readFileSync(path.join(dir, folder, "migration.sql"), "utf8");
-  // Strip comment lines first (they contain no ';' the splitter could trip over, but they would
-  // leave comment-only fragments), then split into single statements: $executeRawUnsafe runs one
-  // statement per call over the Neon pooler.
-  return sql
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("--"))
-    .join("\n")
-    .split(";")
-    .map((statement) => statement.trim())
-    .filter((statement) => statement.length > 0);
-}
 
 let listId: string;
 let catalogItemId: string;
@@ -38,6 +24,7 @@ let recipeId: string;
 
 beforeEach(async () => {
   await resetDb(db);
+  await dropUnitChecks(db);
   const user = await db.user.create({ data: { googleSub: "g-u", email: "u@example.com" } });
   const project = await db.project.create({ data: { name: "Haushalt", ownerId: user.id } });
   listId = (await db.list.create({ data: { projectId: project.id, name: "Einkauf" } })).id;
@@ -49,6 +36,11 @@ beforeEach(async () => {
   recipeId = (
     await db.recipe.create({ data: { projectId: project.id, name: "Kuchen", normalizedName: "kuchen" } })
   ).id;
+});
+
+afterEach(async () => {
+  // Leave the test branch as global-setup built it, with both constraints in place.
+  await restoreUnitChecks(db);
 });
 
 afterAll(async () => {
@@ -69,9 +61,7 @@ describe("migration unit_requires_quantity_cleanup (Slice 22a phase 1)", () => {
       data: { recipeId, catalogItemId, quantity: null, unit: "Prise", sortIndex: 0 },
     });
 
-    for (const statement of migrationStatements()) {
-      await db.$executeRawUnsafe(statement);
-    }
+    await runMigration(db, "unit_requires_quantity_cleanup");
 
     const bareAfter = await db.listItem.findUniqueOrThrow({ where: { id: bare.id } });
     expect(bareAfter.unit).toBeNull();
