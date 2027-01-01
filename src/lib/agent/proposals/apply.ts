@@ -231,41 +231,33 @@ async function articleExists(db: PrismaClient, projectId: string, id: string): P
 }
 
 /**
- * Is `id` absent from this project AND from the whole database? Only then can it be an article an
- * earlier attempt of this card deleted. An id that EXISTS in another project is a foreign id (a
- * tampered or confused body), never a replay: a merged-away article is gone everywhere.
- */
-async function isGoneEverywhere(db: PrismaClient, _projectId: string, id: string): Promise<boolean> {
-  // Unscoped on purpose (the one place that is): a row under this id in ANY project means the id is
-  // not „deleted by my earlier attempt“. The result is only used to REFUSE, never to reveal.
-  return (await db.catalogItem.findUnique({ where: { id }, select: { id: true } })) === null;
-}
-
-/**
  * RULING — when may a MISSING article count as „already applied“ on a whole-card retry?
  *
  * The guarantee (spec §5.2): a double tap or a retry after a dropped connection changes nothing and
  * does not turn a card that DID succeed into an error. A merge leaves no tombstone, so the state
- * alone cannot tell „merged away by my own earlier attempt“ from „never existed“. The rule below
- * therefore accepts a missing id only when the CARD demonstrably accounts for it:
+ * alone cannot tell „merged away by my own earlier attempt“ from „never existed“ — and it must not
+ * try: every lookup here is scoped to THIS project, so an id that lives in another project is
+ * absent, exactly like a never-existing one. No unscoped read exists, hence no answer can reveal
+ * whether an id exists elsewhere (no cross-project existence oracle), and a foreign row is never
+ * read or written.
  *
- *  1. the id is gone everywhere (an id that lives in another project is a foreign id → 404), and
- *  2. a step at position `from` or later REMOVES it — `merge(id → T)` or `rename(id → name)`,
- *     where a rename onto an existing name IS a merge (open decision 4) and is analysed as one —
- *     and that step's destination is accounted for:
- *       - merge:  T exists, or T is itself removed by a LATER step (chains: A→B, B→C);
- *       - rename: an article with that name exists, or — because the destination article may have
- *         vanished with a later merge of this card („Quark“ was B, and B was merged into C) —
- *         some LATER merge step removes an article that is gone everywhere and is accounted for.
+ * A source id that is missing from this project counts as applied only when the CARD itself
+ * accounts for it, i.e. a step of this card at position `from` or later removes it:
+ *  - merge(id → T): T exists here, or T is itself accounted for by a later step (chain A→B, B→C);
+ *  - rename(id → name): a rename onto an existing name IS a merge (open decision 4) and is analysed
+ *    as one: the article with that name exists here. If it does not, the destination article may
+ *    have been consumed by a LATER step of this card (it was merged away, or renamed: „Quark“ was
+ *    B, and B is now „Quarg“ or gone). Evidence is then a later step — a merge or a rename — that
+ *    is itself demonstrably done: its missing source is accounted for (recursively), or (rename
+ *    only) its source exists and already carries the new name.
+ * Later steps are evidence only through steps of this card; nothing outside the card is consulted.
+ * Positions strictly increase in every recursion, so the analysis terminates on any card.
  *
- * Steps only ever look FORWARD (strictly increasing position), so the analysis terminates and a
- * cyclic card cannot loop.
- *
- * KNOWN LIMIT, accepted on purpose: a never-existing id whose destination exists (or, for a rename,
- * whose destination name is „explained“ by a later merge of a missing article) looks exactly like a
- * finished replay. It is accepted (owner decision 5), because nothing is written and the user's
- * intent („this name exists, this duplicate is gone“) already holds. Everything else — foreign ids,
- * unexplained ids, a destination that does not exist and is not consumed by the card — stays a 404.
+ * KNOWN LIMIT, accepted on purpose (owner decision 5): a never-existing or foreign id whose
+ * destination exists, or is explained by such a later step, looks exactly like a finished replay.
+ * It is accepted: nothing is written, and the user's intent („this name exists, this duplicate is
+ * gone“) already holds. Everything else — an unexplained id, a destination that does not exist and
+ * is not consumed by the card — stays a 404.
  */
 async function isAccountedFor(
   db: PrismaClient,
@@ -274,7 +266,8 @@ async function isAccountedFor(
   id: string,
   from: number,
 ): Promise<boolean> {
-  if (!(await isGoneEverywhere(db, projectId, id))) return false;
+  // An article that still exists here is not „missing“: nothing to account for.
+  if (await articleExists(db, projectId, id)) return false;
   for (let j = from; j < changes.length; j += 1) {
     const step = changes[j];
     if (step.kind === "merge" && step.fromId === id) {
@@ -287,14 +280,36 @@ async function isAccountedFor(
         select: { id: true },
       });
       if (destination) return true;
-      // The destination may have been merged away by a later step of this card.
+      // The destination article may have been consumed by a later step of this card.
       for (let k = j + 1; k < changes.length; k += 1) {
-        const later = changes[k];
-        if (later.kind === "merge" && (await isAccountedFor(db, projectId, changes, later.fromId, k))) return true;
+        if (await laterStepIsDone(db, projectId, changes, k)) return true;
       }
     }
   }
   return false;
+}
+
+/**
+ * Is the step at `k` demonstrably done already? Used as evidence that it consumed an article an
+ * earlier step pointed at by NAME. Merge/rename with a missing source: that source is accounted
+ * for. Rename with an existing source: the source already carries the new name.
+ */
+async function laterStepIsDone(
+  db: PrismaClient,
+  projectId: string,
+  changes: CatalogChangeRequest[],
+  k: number,
+): Promise<boolean> {
+  const step = changes[k];
+  if (step.kind === "update_defaults") return false;
+  const sourceId = step.kind === "merge" ? step.fromId : step.catalogItemId;
+  if (await isAccountedFor(db, projectId, changes, sourceId, k)) return true;
+  if (step.kind !== "rename") return false;
+  const source = await db.catalogItem.findFirst({
+    where: { id: sourceId, projectId },
+    select: { normalizedName: true },
+  });
+  return source !== null && source.normalizedName === normalizeName(step.newName);
 }
 
 /** Applies ONE catalog change against the article's CURRENT state (other members may have edited it). */
