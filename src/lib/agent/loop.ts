@@ -40,6 +40,11 @@ export interface TurnUsage {
   cachedTokens: number;
 }
 
+/** Creates fresh counters so the caller can retain successful rounds even when a later step throws. */
+export function emptyTurnUsage(): TurnUsage {
+  return { rounds: 0, lastPromptTokens: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
+}
+
 /** What one turn produces. */
 export interface TurnResult {
   reply: string;
@@ -69,6 +74,8 @@ export async function runTurn(input: {
   text: string;
   runTool?: (ctx: ToolContext, call: ToolCall) => Promise<ToolOutcome>;
   clock?: () => number;
+  /** Caller-owned accumulator: updated in place so partial usage survives thrown errors. */
+  usage?: TurnUsage;
 }): Promise<TurnResult> {
   const { llm, ctx, text } = input;
   const runTool = input.runTool ?? runToolCall;
@@ -82,7 +89,7 @@ export async function runTurn(input: {
   const tools = toolDefinitions(ctx);
   // Marker text per tool-call id, collected along the way and applied after the turn.
   const markers = new Map<string, string>();
-  const usage: TurnUsage = { rounds: 0, lastPromptTokens: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
+  const usage = input.usage ?? emptyTurnUsage();
 
   let reply: string | null = null;
   let truncated = false;

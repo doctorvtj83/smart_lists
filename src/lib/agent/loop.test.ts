@@ -4,7 +4,7 @@ import { parseTurnRequest } from "./history/validate";
 import { assistant, toolTurn, user } from "./history/fixtures";
 import { FakeLlm, fakeText, fakeToolCalls, fakeTruncated } from "./llm/fake";
 import { LlmUnavailableError, type ToolCall } from "./llm/types";
-import { EMPTY_REPLY, ROUND_LIMIT_REPLY, TRUNCATED_NOTE, TRUNCATED_REPLY, runTurn } from "./loop";
+import { EMPTY_REPLY, ROUND_LIMIT_REPLY, TRUNCATED_NOTE, TRUNCATED_REPLY, emptyTurnUsage, runTurn } from "./loop";
 import { SYSTEM_PROMPT } from "./prompt";
 import { toolDefinitions, type ToolOutcome } from "./tools/registry";
 import type { ToolContext } from "./tools/types";
@@ -202,5 +202,26 @@ describe("runTurn", () => {
   it("reports an uncut turn as not truncated", async () => {
     const r = await runTurn({ llm: new FakeLlm([fakeText("ok")]), ctx, history: [], text: "x", runTool: fakeRunner().runTool });
     expect(r.truncated).toBe(false);
+  });
+});
+
+// Caller-owned counters survive exceptions without changing the successful result contract.
+describe("caller-owned turn usage", () => {
+  it("returns the supplied usage object and accumulates into it", async () => {
+    const usage = emptyTurnUsage();
+    const result = await runTurn({ llm: new FakeLlm([fakeText("ok", { promptTokens: 12 })]), ctx, history: [], text: "x", usage });
+    expect(result.usage).toBe(usage);
+    expect(usage).toEqual({ rounds: 1, lastPromptTokens: 12, promptTokens: 12, completionTokens: 0, cachedTokens: 0 });
+    expect(emptyTurnUsage()).not.toBe(usage);
+  });
+
+  it("keeps successful round counts when a later round throws", async () => {
+    const usage = emptyTurnUsage();
+    const llm = new FakeLlm([
+      fakeToolCalls([{ name: "get_catalog", args: {} }], { promptTokens: 100, completionTokens: 10 }),
+      new LlmUnavailableError(),
+    ]);
+    await expect(runTurn({ llm, ctx, history: [], text: "x", usage, runTool: fakeRunner().runTool })).rejects.toBeInstanceOf(LlmUnavailableError);
+    expect(usage).toMatchObject({ rounds: 1, promptTokens: 100, completionTokens: 10 });
   });
 });
