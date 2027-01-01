@@ -419,7 +419,7 @@ None of the slices needs a database migration.
 |---|---|---|
 | **22 — Catalog merge** | §9, plus *„Zusammenführen mit…"* on the Katalog screen | — |
 | **23 — Assistant foundation (text, read-only)** | Spike: model id, tool calling, image input, caching, `data_collection`. Provider port, `FakeLlm`, loop, all read tools, route, config, usage logging, token budget, markers. UI: nav entry, chat, text composer, device history with TTL, pending/resend, *Neuer Chat*. | — |
-| **24 — Proposals and apply** | Proposal tools, resolution and similarity, cards, `/agent/apply`, spelling corrections and merges as catalog cards | 22, 23 |
+| **24 — Proposals and apply** | Proposal tools, resolution and similarity, cards, `/agent/apply`, spelling corrections and merges as catalog cards. Plus the five Slice 23 carry-overs in the meta plan's progress log (2027-01-01) | 22, 23 |
 | **25 — Photo input** | Spike: handwriting legibility at `IMAGE_MAX_EDGE_PX`. Photo button, on-device downscale, IndexedDB pending photo, image part, marker after the turn | 24 |
 | **26 — Voice input** | Spike: Web Speech API in the iOS PWA vs. server transcription via OpenRouter (incl. AAC/MP4). Mic button filling the text field | 23 |
 

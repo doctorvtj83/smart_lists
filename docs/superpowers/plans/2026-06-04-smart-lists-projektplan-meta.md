@@ -81,12 +81,17 @@ under the table). Each slice is working, tested software on its own.
 | 20 | **Unit scaling** | Scale groups (weight g/Pfund/kg, volume ml/cl/dl/l, length mm/cm/m) with pure conversion in `src/lib/units/`; merging across a group („1 l“ + „500 ml“ → „1,5 l“), new rows stored in the catalog default unit, no same-group catalog flow-back, live MENGE conversion in the entry sheet. No migration | [2026-10-12-slice-20-unit-scaling.md](2026-10-12-slice-20-unit-scaling.md) | ✅ Done / verified |
 | 21 | **`middleware` → `proxy` migration** _(maintenance)_ | Rename `src/middleware.ts` to the Next 16 `src/proxy.ts` convention (named `proxy` export, matcher unchanged); proxy now runs on Node.js, the `auth.config` split and the bundle guard are kept with a restated rationale. No migration | [2026-11-27-slice-21-middleware-to-proxy.md](2026-11-27-slice-21-middleware-to-proxy.md) | ✅ Done / verified |
 | 22 | **Catalog merge** | `mergeCatalogArticles` (one Serializable transaction: list rows repointed or combined by the Slice 17/20 rule, recipe lines combined, favourite and empty defaults carried over, duplicate deleted) and *„Zusammenführen mit…"* on the Katalog screen. No migration | [2026-12-30-slice-22-catalog-merge.md](2026-12-30-slice-22-catalog-merge.md) | ✅ Done / verified |
+| 22a | **A unit only with a quantity** | `unitForQuantity` enforced on every write path (`add_item`, `update_item`, recipe writers, the Slice 22 merge helpers); EINHEIT disabled without MENGE in both sheets, pre-filled when a MENGE is typed. **Two migrations:** a data cleanup (phase 1) and the CHECK constraints `list_items_/recipe_items_unit_requires_quantity` (phase 2) | [2026-12-31-slice-22a-unit-requires-quantity.md](2026-12-31-slice-22a-unit-requires-quantity.md) | ✅ Done / verified |
 | 23 | **Assistant foundation (text, read-only)** | Per-project chat „Assistent": provider port + OpenRouter adapter (`mistralai/mistral-5-nano`, a code constant), eight read tools, tool loop with round limit, history markers + chunked trimming, device-held conversation (12 h TTL, pending/resend, *Neuer Chat*, cleared on sign-out), content-free usage logging. Hidden without `OPENROUTER_APP_API_KEY`. No migration | [2026-12-31-slice-23-assistant-foundation.md](2026-12-31-slice-23-assistant-foundation.md) | ✅ Done / verified (UAT caveats in the log) |
+| 24 | **Assistant: proposals and apply** | Proposal tools, resolution and similarity, cards, `POST /agent/apply`, spelling corrections and merges as catalog cards ([agent design](../specs/2026-12-30-smart-lists-agent-design.md) §4–§5). **Also carries the five Slice 23 carry-overs** listed in the log entry of 2027-01-01 | _to be created_ | ⬜ Open |
+| 25 | **Assistant: photo input** | Spike on handwriting legibility, photo button, on-device downscale, IndexedDB pending photo (agent design §11) | _to be created_ | ⬜ Open |
+| 26 | **Assistant: voice input** | Spike Web Speech API vs. server transcription, mic button filling the text field (agent design §11) | _to be created_ | ⬜ Open |
 
 **Status legend:** ⬜ Open · 🟨 In progress · ✅ Done / verified unless the row includes an explicit caveat
 
-**Build order for what is left: Slice 16 (optional)**, only if real use asks
-for it. Slices 17–19 come from the
+**Build order for what is left: Slice 24 → 25, and 26 (needs only 23)**, from the
+[agent design](../specs/2026-12-30-smart-lists-agent-design.md) §11; Slice 16 (optional) only if real
+use asks for it. Slices 17–19 come from the
 [Recipes design](../specs/2026-09-13-smart-lists-recipes-design.md) (2026-09-13); see the note
 below the build-order notes. Slice 20 comes from the
 [Unit scaling design](../specs/2026-10-12-unit-scaling-design.md) (2026-10-12).
@@ -360,6 +365,61 @@ When you have finished a slice, **before** the final commit do the following:
 > - **Inherited open items:** … (or "none")
 > - **Commit(s):** <hash(es)>
 > ```
+
+### 2027-01-01 — Slice 23 in production; carry-overs into Slice 24
+- **Delivered:** after the owner's own test chats, two fixes landed in PR #23 before the merge:
+  - Whole-catalog questions came back empty ("formuliere es bitte anders"): the model's mandatory
+    reasoning used up all 4 000 output tokens (`finish_reason: "length"` in 7 of 8 replays). Now a
+    short-reasoning prompt rule, `MAX_OUTPUT_TOKENS` 10 000 with `LLM_TIMEOUT_MS` 50 s and
+    `TURN_DEADLINE_MS` 60 s, and an honest cut reply plus log outcome `truncated`.
+  - The prompt names the in-app merge „Zusammenführen mit…" with its direction (tap the article that
+    should disappear, pick the one to keep); `get_list` asks for the id, not the list's name.
+- **Tested:** `npm test` → **131 files / 1282 tests passed** after rebasing onto Slice 22a phase 2;
+  lint 0 errors; build exit 0. An automated run of 12 prompts as the owner against the dev project,
+  each answer checked against the database: all consistent, none cut.
+- **Deployed:** PR #23 merged 2027-01-01 12:57 UTC; production deployment Ready; the owner set
+  `OPENROUTER_APP_API_KEY` for Production and confirmed the nav entry and a working chat.
+- **Carry-overs into Slice 24 (final-review minors of Slice 23, deliberately deferred; the Slice 24
+  plan must include them):**
+  1. `trimHistory` (`src/lib/agent/history/shape.ts`) trims by `promptTokens` only. Also trim when the
+     history nears `MAX_HISTORY_MESSAGES` (300) or `MAX_REQUEST_BYTES`, or when the provider reports
+     no usage — otherwise the server can return a history that `parseTurnRequest` later rejects as
+     „Verlauf ungültig".
+  2. `handleAgentTurn` (`src/lib/agent/turn.ts`) writes no usage line for an `ApiError` (membership
+     revoked mid-turn) or an unexpected error, and logs zeros on `LlmUnavailableError` although rounds
+     were billed. Log `outcome: "error"` with the partial usage (let `runTurn` fill a caller-owned
+     `TurnUsage`).
+  3. The route (`src/app/api/projects/[projectId]/agent/route.ts`) reads the whole body before the
+     512 KB check. Reject early on `content-length > MAX_REQUEST_BYTES`. Matters more once Slice 25
+     sends photos.
+  4. In `src/lib/format/date.ts` the `isoDateFormatter` block sits between the
+     "maximumFractionDigits…/useGrouping" comment and `numberFormatter`; move it above that comment.
+  5. Two tool calls with the same id in one model round are stored as-is, and the next turn fails as
+     „Verlauf ungültig". Re-id duplicates in `fromOpenAiCompletion` (`src/lib/agent/llm/openrouter.ts`).
+- **Inherited open items:** UAT for Slice 24 should set up completed lists in the UAT project (check
+  (d) of Slice 23 could only be half-done); calibrate `cachedTokens` from production logs.
+- **Commit(s):** `d4146ec`, `005a5c1` (merge `379ac2a`) plus this docs commit.
+
+### 2027-01-01 — Slice 22a: A unit only with a quantity — ✅ Done / verified
+- **Delivered:** per the [design](../specs/2026-12-31-unit-requires-quantity-design.md): list entries and
+  recipe lines carry a unit only with a quantity. `unitForQuantity` (`src/lib/units/requireQuantity.ts`)
+  is applied in `add_item`, `update_item`, the recipe writers (`toStoredUnit`) and the Slice 22 merge
+  helpers; a bare „Butter" no longer shows „· g", while the catalog keeps its default unit. Both sheets
+  disable EINHEIT without MENGE and pre-fill it when a MENGE is typed. Review:
+  [`docs/implementation-reviews/slice-22a-unit-requires-quantity.md`](../../implementation-reviews/slice-22a-unit-requires-quantity.md).
+- **Migrations:** phase 1 `20261231100310_unit_requires_quantity_cleanup` (data only; 36 `list_items`
+  rows on dev) shipped in PR #21; phase 2 `20270101100000_unit_requires_quantity_check` (a second sweep,
+  then the CHECK constraints `list_items_unit_requires_quantity` and `recipe_items_unit_requires_quantity`)
+  shipped in PR #22, opened only once phase 1 was live in production. The migration gate applied to
+  both PRs; this log does not record the production runs themselves.
+- **Tested:** full suite, lint and build per the review; UAT on dev as `uat-owner` (bare vs. quantified
+  entries, EINHEIT disabled/pre-filled, a bare recipe line). Prisma drift detection leaves the
+  hand-written CHECKs alone (verified with an empty `--create-only` probe).
+- **Follow-up decisions for later slices:** any writer that stores a unit without a quantity now fails
+  with SQLSTATE `23514` — Slice 24's apply path must go through `unitForQuantity`. A Vercel rollback past
+  phase 2 would bring back code that the constraints reject.
+- **Inherited open items:** none new.
+- **Commit(s):** PR #21 (merge `791dd18`), PR #22 (merge `f4e2155`).
 
 ### 2026-12-31 — Slice 23: Assistant foundation (text, read-only) — ✅ Done / verified
 - **Delivered:** The project assistant per the [agent design](../specs/2026-12-30-smart-lists-agent-design.md)
