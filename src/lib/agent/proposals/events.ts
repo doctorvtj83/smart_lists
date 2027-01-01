@@ -38,7 +38,10 @@ function parseOne(item: unknown): CardEvent {
  */
 function sanitizeTitle(title: string): string {
   return title
-    .replace(/[\r\n]+/g, " ")
+    // Every run of Unicode whitespace (incl. NEL, NBSP), control characters and the line/paragraph
+    // separators U+2028/U+2029 becomes ONE space: \r\n alone misses those, and many renderers and
+    // tokenisers treat them as line breaks, which would split the one-line note.
+    .replace(/[\p{White_Space}\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
     .replace(/[[\]]/g, "")
     .trim()
     .slice(0, MAX_CARD_EVENT_TITLE_CHARS);

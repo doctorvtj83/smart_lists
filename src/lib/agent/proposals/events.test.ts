@@ -32,6 +32,16 @@ describe("parseCardEvents", () => {
     expect(event.title.length).toBeLessThanOrEqual(MAX_CARD_EVENT_TITLE_CHARS);
   });
 
+  // U+2028/U+2029 (and NEL U+0085, tabs, other control chars) are line breaks to many renderers and
+  // tokenisers but NOT matched by \r\n, so they would split the one-line note.
+  it("replaces Unicode line/paragraph separators and control characters so the note stays one line", () => {
+    const [event] = parseCardEvents({
+      cardEvents: [{ proposalId: ID_A, status: "applied", title: "A\u2028B\u2029C\u0085D\tE\u0000F\u00a0G" }],
+    });
+    expect(event.title).toBe("A B C D E F G");
+    expect(formatCardEventsNote([event])).not.toMatch(/[\u2028\u2029\u0085\n\r\t\u0000]/);
+  });
+
   it("rejects more than MAX_CARD_EVENTS events with 400", () => {
     const events = Array.from({ length: MAX_CARD_EVENTS + 1 }, () => ({ proposalId: ID_A, status: "applied", title: "t" }));
     const error = rejection({ cardEvents: events });

@@ -145,6 +145,7 @@ describe("runToolCall with a proposal tool", () => {
     // The model sees the proposal id and per-line status, never the card's line/list ids.
     expect(content.proposalId).toBe(outcome.proposal?.id);
     expect(outcome.content).not.toContain((outcome.proposal as { listId: string }).listId);
+    for (const line of (outcome.proposal as { lines: { id: string }[] }).lines) expect(outcome.content).not.toContain(line.id);
     expect(outcome.summary).toContain("Vorschlag");
   });
 
@@ -154,5 +155,54 @@ describe("runToolCall with a proposal tool", () => {
     const bad = await runToolCall(ctx, { id: "c3", name: "propose_new_list", arguments: "{}" });
     expect(bad.proposal).toBeNull();
     expect(JSON.parse(bad.content).error).toBeTruthy();
+  });
+});
+
+// Privacy across all four kinds: whatever id the card carries (card, list, recipe, line, catalog
+// change, article) must stay out of what the MODEL reads, except the proposal id it needs to refer to.
+describe("proposal tool results hide card ids from the model", () => {
+  const RECIPES_ON = () => ({ ...ctx, recipesEnabled: true });
+
+  /** Every uuid-looking value found anywhere inside the card, except the card's own id. */
+  function innerIds(proposal: unknown): string[] {
+    const found = new Set<string>();
+    const walk = (value: unknown, key?: string) => {
+      if (typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)) {
+        found.add(value);
+      } else if (Array.isArray(value)) {
+        value.forEach((v) => walk(v));
+      } else if (value && typeof value === "object") {
+        for (const [k, v] of Object.entries(value)) walk(v, k);
+      }
+      void key;
+    };
+    walk(proposal);
+    return [...found];
+  }
+
+  it("keeps line, list, recipe, change and article ids out of content for every kind", async () => {
+    const { normalizeName } = await import("@/lib/catalog/normalize");
+    const a = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Joghurd", normalizedName: normalizeName("Joghurd") } });
+    const b = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Joghurt", normalizedName: normalizeName("Joghurt") } });
+    const list = await db.list.findFirstOrThrow({ where: { projectId: ctx.projectId } });
+    const calls = [
+      { name: "propose_new_list", args: { name: "Party", entries: [{ name: "Joghurt" }, { name: "Chips" }] } },
+      { name: "propose_add_entries", args: { listId: list.id, entries: [{ name: "Joghurt" }, { name: "Nüsse" }] } },
+      { name: "propose_recipe", args: { name: "Müsli", lines: [{ name: "Joghurt" }, { name: "Hafer" }] } },
+      { name: "propose_catalog_changes", args: { changes: [{ type: "merge", fromId: a.id, intoId: b.id }, { type: "update_defaults", catalogItemId: b.id, unit: "g" }] } },
+    ];
+    const kinds: string[] = [];
+    for (const [i, call] of calls.entries()) {
+      const outcome = await runToolCall(RECIPES_ON(), { id: `c${i}`, name: call.name, arguments: JSON.stringify(call.args) });
+      expect(JSON.parse(outcome.content).error, `${call.name}: ${outcome.content}`).toBeUndefined();
+      expect(outcome.proposal).not.toBeNull();
+      kinds.push(outcome.proposal!.kind);
+      // The model may see the proposal id (it needs it for replacesProposalId) and nothing else.
+      expect(outcome.content).toContain(outcome.proposal!.id);
+      for (const id of innerIds(outcome.proposal).filter((x) => x !== outcome.proposal!.id)) {
+        expect(outcome.content, `${call.name} leaks ${id}`).not.toContain(id);
+      }
+    }
+    expect(kinds).toEqual(["new_list", "add_entries", "recipe", "catalog"]);
   });
 });
