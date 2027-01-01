@@ -116,6 +116,11 @@ export const MAX_CATALOG_CHANGES = 20;
 export const MAX_CARD_EVENTS = 20;
 /** Longest card title kept in a card-event note (the title is user-visible text echoed to the model). */
 export const MAX_CARD_EVENT_TITLE_CHARS = 120;
+/**
+ * The apply route refuses a body above this many bytes (413). 50 lines of the longest legal fields
+ * still fit; anything bigger is not a card the UI could have produced.
+ */
+export const MAX_APPLY_REQUEST_BYTES = 64 * 1024;
 
 // ---------------------------------------------------------------------------
 // Environment
