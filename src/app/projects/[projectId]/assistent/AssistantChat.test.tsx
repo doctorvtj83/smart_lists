@@ -293,3 +293,162 @@ describe("AssistantChat", () => {
     expect(await screen.findByText("Hallo!")).toBeInTheDocument();
   });
 });
+
+/** A minimal new_list proposal (one existing line) as the server would return it. */
+function newListProposal(id: string, replaces: string | null = null) {
+  return {
+    id,
+    replaces,
+    kind: "new_list",
+    listId: `list-${id}`,
+    name: "Wocheneinkauf",
+    lines: [
+      { id: `line-${id}`, name: "Milch", catalogItemId: "c1", quantity: 1, unit: "l", category: null, badge: { kind: "existing" } },
+    ],
+    recipes: [],
+  };
+}
+
+/** A catalog proposal; its card title is „Katalog-Änderungen“. */
+function catalogProposal(id: string) {
+  return {
+    id,
+    replaces: null,
+    kind: "catalog",
+    changes: [{ id: "ch1", kind: "rename", catalogItemId: "c1", fromName: "Joghurd", newName: "Joghurt", lists: 4, recipes: 1 }],
+    recipeLabelSingular: "Rezept",
+    recipeLabelPlural: "Rezepte",
+  };
+}
+
+/** A turn answer that carries proposal cards. */
+function proposalAnswer(text: string, reply: string, proposals: unknown[]) {
+  return json({ reply, proposals, history: [{ role: "user", content: text }, { role: "assistant", content: reply }] });
+}
+
+/** The parsed JSON body of the n-th fetch call. */
+function bodyOfCall(fetchMock: ReturnType<typeof vi.fn>, n: number) {
+  return JSON.parse(String((fetchMock.mock.calls[n] as unknown as [string, RequestInit])[1].body));
+}
+
+describe("AssistantChat proposal cards (Slice 24)", () => {
+  it("renders a card, applies it, and stores the applied state", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => proposalAnswer("Liste", "Hier der Vorschlag.", [newListProposal("p1")]))
+      .mockImplementationOnce(async () => json({ href: "/lists/list-p1", linkLabel: "Liste öffnen" }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderChat();
+    await send("Liste");
+    await userEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    expect(await screen.findByText("Übernommen")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/projects/p1/agent/apply");
+    expect(bodyOfCall(fetchMock, 1)).toMatchObject({ kind: "new_list", proposalId: "p1", listId: "list-p1" });
+    expect(stored()?.display[1].cards?.[0].state.status).toBe("applied");
+  });
+
+  it("restores the card states after a reload", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementationOnce(async () => proposalAnswer("Liste", "Vorschlag.", [newListProposal("p1")]))
+        .mockImplementationOnce(async () => json({ href: null, linkLabel: null })),
+    );
+    const first = renderChat();
+    await send("Liste");
+    await userEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    await screen.findByText("Übernommen");
+    first.unmount();
+    renderChat();
+    expect(await screen.findByText("Übernommen")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Übernehmen" })).toBeNull();
+  });
+
+  it("reports a discarded card once with the next message, then never again", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => proposalAnswer("Prüf", "Vorschlag.", [catalogProposal("k1")]))
+      .mockImplementationOnce(async () => turnAnswer("Weiter", "Ok."))
+      .mockImplementationOnce(async () => turnAnswer("Nochmal", "Gut."));
+    vi.stubGlobal("fetch", fetchMock);
+    renderChat();
+    await send("Prüf");
+    await userEvent.click(await screen.findByRole("button", { name: "Verwerfen" }));
+    await screen.findByText("Verworfen");
+    await send("Weiter");
+    await screen.findByText("Ok.");
+    expect(bodyOfCall(fetchMock, 1).cardEvents).toEqual([
+      { proposalId: "k1", status: "discarded", title: "Katalog-Änderungen" },
+    ]);
+    await send("Nochmal");
+    await screen.findByText("Gut.");
+    expect(bodyOfCall(fetchMock, 2).cardEvents).toBeUndefined();
+  });
+
+  it("marks the first card „ersetzt“ when a later proposal replaces it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementationOnce(async () => proposalAnswer("Eins", "Erster.", [newListProposal("p1")]))
+        .mockImplementationOnce(async () => proposalAnswer("Zwei", "Zweiter.", [newListProposal("p2", "p1")])),
+    );
+    renderChat();
+    await send("Eins");
+    await screen.findByRole("button", { name: "Übernehmen" });
+    await send("Zwei");
+    await screen.findByText("Zweiter.");
+    expect(screen.getByText("ersetzt")).toBeInTheDocument();
+    // Only the new card can still be applied.
+    expect(screen.getAllByRole("button", { name: "Übernehmen" })).toHaveLength(1);
+  });
+
+  it("shows the server's apply error on the card and allows another try", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementationOnce(async () => proposalAnswer("Liste", "Vorschlag.", [newListProposal("p1")]))
+        .mockImplementationOnce(async () => json({ error: "Die Liste ist bereits abgeschlossen" }, 409)),
+    );
+    renderChat();
+    await send("Liste");
+    await userEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Die Liste ist bereits abgeschlossen");
+    expect(screen.getByRole("button", { name: "Übernehmen" })).toBeEnabled();
+  });
+
+  it("falls back to a generic card error on a network failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementationOnce(async () => proposalAnswer("Liste", "Vorschlag.", [newListProposal("p1")]))
+        .mockImplementationOnce(async () => {
+          throw new TypeError("offline");
+        }),
+    );
+    renderChat();
+    await send("Liste");
+    await userEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Übernehmen fehlgeschlagen — bitte erneut versuchen.");
+  });
+
+  it("sends exactly one apply request on a double click", async () => {
+    let answerApply: (r: Response) => void = () => {};
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => proposalAnswer("Liste", "Vorschlag.", [newListProposal("p1")]))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => (answerApply = resolve)));
+    vi.stubGlobal("fetch", fetchMock);
+    renderChat();
+    await send("Liste");
+    const apply = await screen.findByRole("button", { name: "Übernehmen" });
+    // Two clicks in the same tick, before React re-renders the disabled state.
+    await Promise.all([userEvent.click(apply), userEvent.click(apply)]);
+    expect(fetchMock).toHaveBeenCalledTimes(2); // 1 turn + 1 apply
+    answerApply(json({ href: null, linkLabel: null }));
+    await screen.findByText("Übernommen");
+  });
+});

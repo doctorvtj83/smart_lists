@@ -16,7 +16,18 @@ import {
   type StoredConversation,
 } from "@/lib/agent/history/deviceStore";
 import type { ChatMessage } from "@/lib/agent/llm/types";
+import {
+  applyReplacements,
+  initialCardState,
+  markReported,
+  toApplyRequest,
+  unreportedEvents,
+  type CardState,
+  type StoredCard,
+} from "@/lib/agent/proposals/cardState";
+import type { ApplyResult, Proposal } from "@/lib/agent/proposals/types";
 import { Composer } from "./Composer";
+import { ProposalCard } from "./ProposalCard";
 import styles from "./AssistantChat.module.css";
 
 type AssistantChatProps = {
@@ -53,6 +64,35 @@ function persist(key: string, conversation: Omit<StoredConversation, "savedAt">)
   saveConversation(getDeviceStorage(), key, conversation, Date.now());
 }
 
+/** Shown on a card when Übernehmen failed without a usable server message (network error, HTML page). */
+const APPLY_FALLBACK_ERROR = "Übernehmen fehlgeschlagen — bitte erneut versuchen.";
+
+/**
+ * Maps over EVERY bubble's cards (Slice 24, plan Task 11). Bubbles without cards pass through
+ * untouched (same object), so a card edit never re-creates unrelated messages. This one helper is
+ * used by send() (replacements, reported flags) and by the per-card edits, so the "walk all cards"
+ * logic exists exactly once.
+ */
+function withCards(
+  display: DisplayMessage[],
+  fn: (cards: StoredCard[], message: DisplayMessage) => StoredCard[],
+): DisplayMessage[] {
+  return display.map((message) => (message.cards ? { ...message, cards: fn(message.cards, message) } : message));
+}
+
+/** Every card of the conversation, flattened — input for unreportedEvents. */
+function allCards(display: DisplayMessage[]): StoredCard[] {
+  return display.flatMap((message) => message.cards ?? []);
+}
+
+/**
+ * Loads the stored conversation as of now. Module-level for the same reason as persist(): the purity
+ * lint cannot tell that Date.now() inside an effect is not a call during render.
+ */
+function restore(key: string) {
+  return loadConversation(getDeviceStorage(), key, Date.now());
+}
+
 /**
  * The assistant's chat screen (spec §8).
  *
@@ -79,6 +119,33 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
   // request remembers the generation it started in; an answer from an older one is dropped instead
   // of bringing a discarded conversation back to the screen and into storage (final review).
   const generation = useRef(0);
+  // Latest conversation, mirrored in a ref (Slice 24). Card handlers run long after the render that
+  // created them (an apply request takes a while), so reading `display` from their closure would
+  // overwrite edits made in the meantime. The ref is always current; state still drives rendering.
+  const latest = useRef<{ display: DisplayMessage[]; history: ChatMessage[]; pending: { text: string } | null }>({
+    display: [],
+    history: [],
+    pending: null,
+  });
+  // Proposal ids whose apply request is in flight: a double tap finds the id here and is ignored.
+  // A ref for the same reason as `inFlight`: two clicks in one tick both see the OLD state.
+  const applying = useRef<Set<string>>(new Set());
+
+  /** Writes a new display list to the ref, the screen and storage in one step (cards edits, apply). */
+  function commitDisplay(nextDisplay: DisplayMessage[]) {
+    latest.current = { ...latest.current, display: nextDisplay };
+    setDisplay(nextDisplay);
+    persist(key, latest.current);
+  }
+
+  /** Changes one card's state and persists it (toggle, rename, switch, applying, applied, discarded…). */
+  function updateCard(proposalId: string, change: (state: CardState) => CardState) {
+    commitDisplay(
+      withCards(latest.current.display, (cards) =>
+        cards.map((card) => (card.proposal.id === proposalId ? { ...card, state: change(card.state) } : card)),
+      ),
+    );
+  }
 
   // Restore on mount. In an effect, not in useState's initialiser: localStorage does not exist
   // during the server render, and reading it there would make server and client HTML disagree.
@@ -88,11 +155,12 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
     const cleanup = () => {
       live.current += 1;
     };
-    const stored = loadConversation(getDeviceStorage(), key, Date.now());
+    const stored = restore(key);
     if (!stored) return cleanup;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from storage
     setDisplay(stored.display);
     setHistory(stored.history);
+    latest.current = { display: stored.display, history: stored.history, pending: stored.pending ?? null };
     if (stored.pending) {
       // The previous visit sent this and never got an answer.
       setDraft(stored.pending.text);
@@ -119,6 +187,9 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
 
     // Pending FIRST, before the request: this is what survives an eviction mid-request.
     persist(key, { display, history, pending: { text: trimmed } });
+    latest.current = { display, history, pending: { text: trimmed } };
+    // Card outcomes the model has not heard about yet travel with this message (plan decision 2).
+    const events = unreportedEvents(allCards(display));
     setPendingText(trimmed);
     setFailure(null);
     setDraft("");
@@ -127,23 +198,44 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
       const response = await fetch(`/api/projects/${projectId}/agent`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ history, message: { text: trimmed } }),
+        // `cardEvents` is omitted when empty, so a server without the feature sees the old shape.
+        body: JSON.stringify({
+          history,
+          message: { text: trimmed },
+          ...(events.length > 0 ? { cardEvents: events } : {}),
+        }),
       });
       const body = (await response.json().catch(() => null)) as
-        | { reply?: string; history?: ChatMessage[]; error?: string }
+        | { reply?: string; history?: ChatMessage[]; proposals?: Proposal[]; error?: string }
         | null;
       // The chat was discarded (or the screen left) while waiting: this answer belongs to nothing.
       if (generation.current !== startedIn) return;
 
       if (response.ok && typeof body?.reply === "string" && Array.isArray(body.history)) {
+        // A missing `proposals` (older server) means no cards.
+        const proposals = Array.isArray(body.proposals) ? body.proposals : [];
+        const reportedIds = events.map((event) => event.proposalId);
+        // Base on the LATEST display, not the one captured when the request started: the user may
+        // have toggled or applied a card while the answer was on its way.
+        const settled = withCards(latest.current.display, (cards) =>
+          markReported(applyReplacements(cards, proposals), reportedIds),
+        );
         const nextDisplay: DisplayMessage[] = [
-          ...display,
+          ...settled,
           { id: crypto.randomUUID(), role: "user", text: trimmed },
-          { id: crypto.randomUUID(), role: "assistant", text: body.reply },
+          {
+            id: crypto.randomUUID(),
+            role: "assistant",
+            text: body.reply,
+            ...(proposals.length > 0
+              ? { cards: proposals.map((proposal) => ({ proposal, state: initialCardState(proposal) })) }
+              : {}),
+          },
         ];
         setDisplay(nextDisplay);
         setHistory(body.history);
-        persist(key, { display: nextDisplay, history: body.history, pending: null });
+        latest.current = { display: nextDisplay, history: body.history, pending: null };
+        persist(key, latest.current);
       } else if (response.status === 401 || response.redirected) {
         // fetch follows the proxy's redirect to /login silently; `redirected` is how we notice.
         fail(trimmed, SESSION_EXPIRED);
@@ -169,6 +261,53 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
     }
   }
 
+  /**
+   * Übernehmen: sends the card (with the user's edits) to the apply route.
+   *
+   * Idempotent on the server (ids are fixed when the proposal is made), and guarded here as well:
+   * the in-flight set swallows a double tap, and only an OPEN card can be applied.
+   */
+  async function applyCard(proposalId: string) {
+    if (applying.current.has(proposalId)) return;
+    const card = allCards(latest.current.display).find((c) => c.proposal.id === proposalId);
+    if (!card || card.state.status !== "open") return;
+    applying.current.add(proposalId);
+    const startedIn = generation.current;
+    updateCard(proposalId, (state) => ({ ...state, status: "applying", error: null }));
+
+    // Either an ApplyResult (success) or an error text for the card.
+    let result: ApplyResult | null = null;
+    let error: string | null = null;
+    try {
+      const response = await fetch(`/api/projects/${projectId}/agent/apply`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(toApplyRequest(card.proposal, card.state)),
+      });
+      const body = (await response.json().catch(() => null)) as (Partial<ApplyResult> & { error?: string }) | null;
+      if (response.ok) {
+        result = { href: body?.href ?? null, linkLabel: body?.linkLabel ?? null };
+      } else {
+        error = body?.error ?? APPLY_FALLBACK_ERROR;
+      }
+    } catch {
+      error = APPLY_FALLBACK_ERROR;
+    } finally {
+      applying.current.delete(proposalId);
+    }
+    // *Neuer Chat* happened meanwhile: the card no longer exists on screen or in storage.
+    if (generation.current !== startedIn) return;
+    // A failed apply reopens the card with the message; the user can fix it and try again.
+    updateCard(proposalId, (state) =>
+      result ? { ...state, status: "applied", result, error: null } : { ...state, status: "open", error },
+    );
+  }
+
+  /** Verwerfen: the card is closed; the model hears about it with the next message. */
+  function discardCard(proposalId: string) {
+    updateCard(proposalId, (state) => ({ ...state, status: "discarded" }));
+  }
+
   /** A failed turn: the text goes back into the composer; `pending` stays stored until success. */
   function fail(text: string, reason: Failure) {
     setDraft(text);
@@ -185,6 +324,8 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
     setPendingText(null);
     setDisplay([]);
     setHistory([]);
+    latest.current = { display: [], history: [], pending: null };
+    applying.current.clear();
     setDraft("");
     setFailure(null);
     setConfirmOpen(false);
@@ -207,11 +348,33 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
       />
 
       <main className={styles.messages}>
-        {display.map((message) => (
-          <p key={message.id} className={message.role === "user" ? styles.user : styles.assistant}>
-            {message.text}
-          </p>
-        ))}
+        {display.map((message) =>
+          message.cards && message.cards.length > 0 ? (
+            // Cards live INSIDE the assistant's container, below its text (plan Task 11).
+            <div key={message.id} className={styles.assistantGroup}>
+              <p className={styles.assistant}>{message.text}</p>
+              {message.cards.map((card) => (
+                <ProposalCard
+                  key={card.proposal.id}
+                  card={card}
+                  onChange={(next) => {
+                    // The card's own Verwerfen arrives as a state change to "discarded".
+                    if (next.status === "discarded" && card.state.status !== "discarded") {
+                      discardCard(card.proposal.id);
+                    } else {
+                      updateCard(card.proposal.id, () => next);
+                    }
+                  }}
+                  onApply={() => applyCard(card.proposal.id)}
+                />
+              ))}
+            </div>
+          ) : (
+            <p key={message.id} className={message.role === "user" ? styles.user : styles.assistant}>
+              {message.text}
+            </p>
+          ),
+        )}
         {pendingText !== null && (
           <>
             <p className={styles.user}>{pendingText}</p>
