@@ -102,6 +102,13 @@ export const RECENT_LISTS_DEFAULT = 5;
 /** …and never more than this many (spec §3). */
 export const RECENT_LISTS_MAX = 10;
 
+// --- Slice 24: proposals, apply, history size ---
+
+/** A proposal card carries at most this many entries/lines (keeps the card and the apply body small). */
+export const MAX_PROPOSAL_LINES = 50;
+/** A catalog card carries at most this many changes. */
+export const MAX_CATALOG_CHANGES = 20;
+
 // ---------------------------------------------------------------------------
 // Environment
 // ---------------------------------------------------------------------------
