@@ -50,6 +50,26 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
     entry.quantity === null ? "" : formatGermanNumber(entry.quantity),
   );
   const [unit, setUnit] = useState(entry.unit ?? "");
+  /**
+   * Has the user typed into EINHEIT since MENGE was last empty? (Slice 22a, spec Q7)
+   *
+   * Why it exists: the catalog default is pre-filled only into an EINHEIT the user has not
+   * touched — otherwise typing the first digit of MENGE could overwrite a unit they chose. It is
+   * reset whenever MENGE is cleared, because clearing MENGE also clears EINHEIT: after that there
+   * is no user choice left to protect, and a retyped MENGE pre-fills again (Review Focus 2).
+   */
+  const [unitTouched, setUnitTouched] = useState(false);
+  /**
+   * The unit that clearing MENGE took away, kept for the rest of this sheet session.
+   *
+   * Why it exists (final review of Slice 22a): the iPhone way to change „2 Becher" to „3" is to
+   * backspace the 2 and type the 3. That passes through an EMPTY MENGE, which clears EINHEIT (Q7).
+   * Without this memory the retyped number would pre-fill the catalog default and „Becher" would be
+   * lost silently on save. So a retype restores the cleared unit first; the catalog default is only
+   * the fallback for an entry that never had one. EINHEIT still shows empty and disabled while
+   * MENGE is empty, so the sheet never displays a unit without an amount.
+   */
+  const [clearedUnit, setClearedUnit] = useState("");
   const [category, setCategory] = useState(entry.category ?? "");
 
   /**
@@ -77,6 +97,33 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
    */
   const changeQuantity = (text: string) => {
     setQuantity(text);
+
+    // Slice 22a (spec Q7) — EINHEIT FOLLOWS MENGE.
+    // 1. An emptied MENGE takes the unit with it: a unit without an amount is not stored anyway
+    //    (update_item clears it, Q4), so the sheet shows what will be saved. The flag resets so a
+    //    retyped MENGE pre-fills again.
+    if (text.trim() === "") {
+      // Remember what is being cleared — but never overwrite a remembered unit with "" when MENGE
+      // is emptied a second time in a row (e.g. a select-all + delete after a backspace).
+      if (unit !== "") setClearedUnit(unit);
+      setUnit("");
+      setUnitTouched(false);
+      setAnchor({ quantity: text, unit: "" });
+      return;
+    }
+    // 2. The step from „no amount" to „an amount" pre-fills a unit — the one a clear took away, else
+    //    the article's catalog default (the same unit an add of „250 Butter" would have inherited)
+    //    — into an empty, untouched EINHEIT. The anchor takes the pre-filled unit too, so a
+    //    following EINHEIT edit converts from it (U9, Review Focus 1). Editing an existing number
+    //    never pre-fills: an entry that deliberately has a number but no unit („3 Zitronen") stays
+    //    that way. A unit that clearing MENGE took away comes back first (see clearedUnit).
+    const refill = clearedUnit !== "" ? clearedUnit : entry.defaultUnit;
+    if (quantity.trim() === "" && unit === "" && !unitTouched && refill !== null) {
+      setUnit(refill);
+      setAnchor({ quantity: text, unit: refill });
+      return;
+    }
+    // 3. Otherwise unchanged: the typed number re-anchors in the current unit.
     setAnchor({ quantity: text, unit });
   };
 
@@ -94,6 +141,8 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
    */
   const changeUnit = (newUnit: string) => {
     setUnit(newUnit);
+    // The user made a choice; a later MENGE keystroke must not overwrite it with the default.
+    setUnitTouched(true);
     const anchorValue = parseGermanDecimal(anchor.quantity);
     if (
       anchorValue !== null &&
@@ -166,6 +215,9 @@ export function EntrySheet({ entry, categories, error, onClose, onSave, onDelete
             placeholder="l"
             fieldSize="sm"
             value={unit}
+            // Slice 22a (spec Q7): no unit without an amount. Disabled rather than hidden, so the
+            // three-field layout of the handoff stays put while MENGE is empty.
+            disabled={quantity.trim() === ""}
             onChange={(event) => changeUnit(event.target.value)}
           />
         </div>

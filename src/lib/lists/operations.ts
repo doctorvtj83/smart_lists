@@ -1,7 +1,8 @@
-import type { List, ListItem, PrismaClient } from "@prisma/client";
+import type { List, ListItem, Prisma, PrismaClient } from "@prisma/client";
 import { flowBackCatalogDefaults, getOrCreateCatalogItem } from "@/lib/catalog/catalog";
 import { ApiError } from "@/lib/http/errors";
 import { sameScaleGroup, scaleToDefault } from "@/lib/units/scale";
+import { unitForQuantity } from "@/lib/units/requireQuantity";
 import { isUuid } from "@/lib/validate";
 import { findMergeTarget, round3, type MergeOutcome } from "./merge";
 
@@ -313,8 +314,9 @@ export async function applyOperationDetailed(
 
       // STEP 5 — The unit this entry will ACTUALLY carry, resolved before anything is matched or
       // written. `undefined` = "not supplied" -> inherit the catalog default; `null` = explicit
-      // empty. Computing it here rather than inline in the create is what makes two adds that both
-      // inherit „Becher" land in the same merge bucket.
+      // empty. Computing it here rather than inline in the create is what makes two QUANTIFIED adds
+      // that both inherit „Becher" land in the same merge bucket. Since Slice 22a only a quantified
+      // add keeps a unit at all — see the unitForQuantity call after the U3 block.
       let effectiveUnit =
         operation.unit !== undefined ? operation.unit : catalogItem.defaultUnit;
       // Normalize the "no quantity" case once: parseOperation admits both undefined and null.
@@ -336,6 +338,14 @@ export async function applyOperationDetailed(
         // (effectiveUnit is `string | null`).
         effectiveUnit = scaled.unit ?? null;
       }
+      // Slice 22a (spec Q2) — A UNIT ONLY WITH A QUANTITY. A bare add („Butter") must not come out
+      // as „Butter · g": a unit describes an amount, and without one it says nothing. Applied AFTER
+      // U3 so a same-group spelling swap on a bare add is dropped too, and BEFORE matching so every
+      // bare wish lands in the null bucket and presence-merges (D1) regardless of which unit the
+      // catalog or the caller named. flowBackUnit below is deliberately computed from
+      // operation.unit, not from this value: an explicitly typed unit still teaches the catalog
+      // (Q3) even though this row does not store it.
+      effectiveUnit = unitForQuantity(quantity, effectiveUnit);
 
       // U7 — GUARD THE FLOW-BACK. Normally an explicitly typed unit becomes the catalog default
       // (design §4.4). But a unit from the SAME scale group as the default is just another way to
@@ -536,15 +546,52 @@ export async function applyOperationDetailed(
       // Computed property name ([operation.field]) writes exactly ONE column — the field
       // granularity that Slice 7's per-field last-writer-wins depends on. @updatedAt bumps the
       // LWW timestamp automatically.
-      const updated = await db.listItem.update({
-        where: { id: item.id },
-        data: { [operation.field]: operation.value },
-      });
+      //
+      // Slice 22a (spec §3.2) adds two cases where the invariant „a unit only with a quantity"
+      // decides what is written:
+      //  - Q4: clearing the quantity clears the unit IN THE SAME UPDATE. This is the one deliberate
+      //    exception to "an operation writes exactly one field" (MVP §4.5, U10). LWW still holds:
+      //    per-field LWW exists so edits to INDEPENDENT fields both survive, and the unit is no
+      //    longer independent of the quantity. Whichever order a concurrent "clear quantity" and
+      //    "set unit" arrive in, both converge on „no quantity, no unit" — the only state the
+      //    domain allows — so nothing is lost that could have been kept.
+      //  - Q5: a unit sent onto a row that has no quantity is stored as null. No error, so a stale
+      //    or replayed op stays idempotent. The decision is made AT WRITE TIME (see below), not
+      //    on the row loaded above, which may already be stale.
+      // A quantity set on a unit-less row infers nothing (Q6): the entry sheet sends the unit.
+      let updated: ListItem;
+      if (operation.field === "unit" && operation.value !== null) {
+        // CONDITIONAL WRITE (compare-and-set) instead of deciding on `item.quantity`: between the
+        // findFirst above and this write, a concurrent `quantity → null` (Q4) may commit. Putting
+        // the condition into the UPDATE's WHERE makes Postgres re-check it on the locked row (READ
+        // COMMITTED re-evaluates the predicate after waiting for the other writer), so a stale read
+        // can never land a unit on a quantity-less row. Without this, the phase-2 CHECK constraint
+        // would turn that race into a 500 instead of the convergence spec §3.2 promises.
+        const written = await db.listItem.updateMany({
+          where: { id: item.id, quantity: { not: null } },
+          data: { unit: operation.value as string },
+        });
+        if (written.count === 0) {
+          // The row has no quantity (now): Q5 — store no unit, but still bump updatedAt like any
+          // successful op so pollers see a change and LWW ordering stays meaningful.
+          await db.listItem.update({ where: { id: item.id }, data: { unit: null } });
+        }
+        // updateMany returns only a count, so re-read the row the caller reports back.
+        updated = await db.listItem.findUniqueOrThrow({ where: { id: item.id } });
+      } else {
+        const data: Prisma.ListItemUpdateInput =
+          operation.field === "quantity" && operation.value === null
+            ? { quantity: null, unit: null } // Q4: the unit cannot outlive its amount
+            : { [operation.field]: operation.value };
+        updated = await db.listItem.update({ where: { id: item.id }, data });
+      }
 
       // Flow-back (Slice 4): editing an entry's category/unit updates the article's catalog default
       // (MVP design §4.4). Only these two fields flow back — quantity/sortIndex are entry-specific,
       // not catalog memory. The helper ignores a null value, so clearing an entry's field never
       // erases the shared default. `item.catalogItemId` came from the findFirst load above.
+      // It reads operation.value, NOT the written `data`: a unit dropped from a quantity-less row
+      // (Q5) still teaches the catalog (Q3).
       if (operation.field === "category" || operation.field === "unit") {
         await flowBackCatalogDefaults(db, item.catalogItemId, {
           [operation.field]: operation.value as string | null,

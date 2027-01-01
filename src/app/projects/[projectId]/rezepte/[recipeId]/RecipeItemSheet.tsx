@@ -63,6 +63,20 @@ export function RecipeItemSheet({
   );
   const [unit, setUnit] = useState(line.unit ?? "");
 
+  /**
+   * MENGE edit. Slice 22a (spec Q8): an emptied MENGE takes EINHEIT with it, because a recipe line
+   * keeps a unit only next to a quantity (the server drops it anyway — toStoredUnit). Showing the
+   * cleared field means the sheet displays what will be saved.
+   *
+   * Deliberately NO pre-fill of the catalog default when a MENGE is typed (unlike EntrySheet): a
+   * quantified recipe line with an empty unit already means „the article's default", resolved at
+   * apply time (recipes design §2), so pre-filling would freeze today's default into the recipe.
+   */
+  const changeQuantity = (text: string) => {
+    setQuantity(text);
+    if (text.trim() === "") setUnit("");
+  };
+
   // The article name is the title, exactly as on a list entry — it is what the user tapped.
   return (
     <Sheet open onClose={onClose} title={line.name}>
@@ -84,7 +98,7 @@ export function RecipeItemSheet({
               inputMode="decimal"
               fieldSize="sm"
               value={quantity}
-              onChange={(event) => setQuantity(event.target.value)}
+              onChange={(event) => changeQuantity(event.target.value)}
             />
           </div>
           <div className={styles.unitField}>
@@ -95,6 +109,10 @@ export function RecipeItemSheet({
               placeholder="l"
               fieldSize="sm"
               value={unit}
+              // Slice 22a (spec Q8): no unit without an amount. A disabled input is left out of the
+              // submitted FormData; the page action maps a missing „unit" to null, which is exactly
+              // what a quantity-less line must store.
+              disabled={quantity.trim() === ""}
               onChange={(event) => setUnit(event.target.value)}
             />
           </div>

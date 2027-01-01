@@ -250,7 +250,13 @@ async function mergeRecipeLines(
   for (const line of duplicateLines) {
     // A unit-less line inherits the article's default at apply time. Freeze the duplicate's
     // default onto it when the survivor's would differ, so „2 Becher" never turns into „2 g".
-    const frozenUnit = freezeDuplicateUnit(line.unit, from.defaultUnit, survivorFinalDefault);
+    // The quantity goes first: a quantity-less line gets no unit at all (Slice 22a, spec Q10).
+    const frozenUnit = freezeDuplicateUnit(
+      line.quantity,
+      line.unit,
+      from.defaultUnit,
+      survivorFinalDefault,
+    );
     const survivorLine = survivorByRecipe.get(line.recipeId);
 
     if (!survivorLine) {

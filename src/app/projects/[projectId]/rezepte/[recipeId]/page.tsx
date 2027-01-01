@@ -122,6 +122,8 @@ export default async function RecipeDetailPage({ params }: Props) {
           // unquantified line (Salz) is produced with no special UI (spec §7). NaN travels on
           // purpose: the core answers with the German validation message.
           quantity: parseGermanDecimal(String(formData.get("quantity") ?? "")),
+          // A MISSING „unit" must mean null: RecipeItemSheet disables EINHEIT while MENGE is empty
+          // (Slice 22a, spec Q8), and a disabled input is not submitted at all.
           unit: String(formData.get("unit") ?? "") || null,
         },
         actionLabels,

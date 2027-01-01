@@ -75,6 +75,21 @@ describe("createRecipeFromList", () => {
     expect(stored!.items[0].unit).toBeNull();
   });
 
+  // Slice 22a: a pre-migration list row could still hold „g" without an amount. Derive writes
+  // through addRecipeItem, so the line must come out clean regardless of how clean its source was.
+  it("drops a unit that arrives without a quantity (Slice 22a)", async () => {
+    const butter = await makeArticle("Butter");
+
+    const recipe = await createRecipeFromList(
+      db,
+      { projectId, name: "Kuchen", lines: [{ catalogItemId: butter.id, name: "Butter", quantity: null, unit: "g" }] },
+      labels,
+    );
+
+    const stored = await getRecipeWithItems(db, projectId, recipe.id);
+    expect(stored!.items[0]).toMatchObject({ quantity: null, unit: null });
+  });
+
   it("surfaces a duplicate name as the 409 the name field renders", async () => {
     const salt = await makeArticle("Salz");
     await createRecipe(db, { projectId, name: "Lasagne" }, labels);

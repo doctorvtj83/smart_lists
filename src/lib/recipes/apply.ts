@@ -112,7 +112,9 @@ export async function applyRecipesToList(
         name: planned.name,
         // `undefined` means „not supplied“ to add_item. For the quantity that means „no number“
         // (D4's Salz); for the unit it means „inherit the catalog default“ (spec §2). Passing
-        // null instead would EXPLICITLY clear the unit and defeat the inheritance.
+        // null instead would EXPLICITLY clear the unit and defeat the inheritance. Since Slice 22a
+        // (spec Q9) that inheritance only happens for a QUANTIFIED line: add_item drops the unit of
+        // a quantity-less one, so a „Salz" line never arrives as „Salz · Prise". No rule here.
         quantity: planned.quantity ?? undefined,
         unit: planned.unit ?? undefined,
         // category is deliberately absent: the entry inherits the article's default.

@@ -325,6 +325,92 @@ describe("addRecipeItem", () => {
   });
 });
 
+// Slice 22a (spec §4): a recipe line carries a unit only with a quantity, on every write path.
+describe("recipe lines — a unit only with a quantity (Slice 22a)", () => {
+  it("addRecipeItem drops the unit of a quantity-less line", async () => {
+    const recipe = await createRecipe(db, { projectId, name: "Suppe" }, labels);
+    const salz = await makeArticle("Salz");
+
+    const line = await addRecipeItem(
+      db,
+      { projectId, recipeId: recipe.id, catalogItemId: salz.id, quantity: null, unit: "Prise" },
+      labels,
+    );
+
+    expect(line.unit).toBeNull();
+  });
+
+  // The upsert's UPDATE branch is a second write path: re-typing an article without a number.
+  it("addRecipeItem's upsert drops the unit when an existing line loses its quantity", async () => {
+    const recipe = await createRecipe(db, { projectId, name: "Suppe" }, labels);
+    const mehl = await makeArticle("Mehl");
+    await addRecipeItem(
+      db,
+      { projectId, recipeId: recipe.id, catalogItemId: mehl.id, quantity: 200, unit: "g" },
+      labels,
+    );
+
+    const line = await addRecipeItem(
+      db,
+      { projectId, recipeId: recipe.id, catalogItemId: mehl.id, quantity: null, unit: "g" },
+      labels,
+    );
+
+    expect(line).toMatchObject({ quantity: null, unit: null });
+  });
+
+  it("updateRecipeItem drops the unit when the quantity is cleared", async () => {
+    const recipe = await createRecipe(db, { projectId, name: "Suppe" }, labels);
+    const mehl = await makeArticle("Mehl");
+    const line = await addRecipeItem(
+      db,
+      { projectId, recipeId: recipe.id, catalogItemId: mehl.id, quantity: 200, unit: "g" },
+      labels,
+    );
+
+    const updated = await updateRecipeItem(
+      db,
+      { projectId, recipeId: recipe.id, recipeItemId: line.id, quantity: null, unit: "g" },
+      labels,
+    );
+
+    expect(updated).toMatchObject({ quantity: null, unit: null });
+  });
+
+  // Unchanged semantics: a QUANTIFIED line with no unit still inherits the default at apply time.
+  it("updateRecipeItem keeps a quantified line unit-less (inherit at apply)", async () => {
+    const recipe = await createRecipe(db, { projectId, name: "Suppe" }, labels);
+    const mehl = await makeArticle("Mehl");
+    const line = await addRecipeItem(
+      db,
+      { projectId, recipeId: recipe.id, catalogItemId: mehl.id, quantity: 200, unit: "g" },
+      labels,
+    );
+
+    const updated = await updateRecipeItem(
+      db,
+      { projectId, recipeId: recipe.id, recipeItemId: line.id, quantity: 2, unit: null },
+      labels,
+    );
+
+    expect(updated).toMatchObject({ quantity: 2, unit: null });
+  });
+
+  it("addRecipeItemFromRow stores a bare article without a unit", async () => {
+    const recipe = await createRecipe(db, { projectId, name: "Suppe" }, labels);
+    const salz = await makeArticle("Salz");
+    await db.catalogItem.update({ where: { id: salz.id }, data: { defaultUnit: "Prise" } });
+
+    const line = await addRecipeItemFromRow(
+      db,
+      { projectId, recipeId: recipe.id, text: "Salz" },
+      labels,
+    );
+
+    expect(line).toMatchObject({ quantity: null, unit: null });
+  });
+});
+
 describe("updateRecipeItem", () => {
   it("writes both fields and can clear them", async () => {
     const recipe = await createRecipe(db, { projectId, name: "Lasagne" }, labels);
