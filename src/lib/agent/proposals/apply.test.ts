@@ -616,6 +616,20 @@ describe("handleApply", () => {
     });
   });
 
+  // handleApply checks bytes → JSON → shape → membership: a 404 for an outsider proves the worst-case
+  // body passed the byte cap and the parser (it would be 413 or 400 otherwise), without writing.
+  it.each([["CJK", "漢"], ["escaped control chars", "\u0001"]])("does not 413 a worst-case %s card", async (_l, ch) => {
+    const entries = Array.from({ length: 100 }, () => ({
+      itemId: randomUUID(), name: ch.repeat(200), catalogItemId: randomUUID(), quantity: 1234.567, unit: ch.repeat(100), category: ch.repeat(100),
+    }));
+    const raw = JSON.stringify({
+      kind: "new_list", proposalId: randomUUID(), listId: randomUUID(), name: "X", entries,
+      recipes: Array.from({ length: 50 }, () => ({ recipeId: randomUUID(), count: 2 })),
+    });
+    expect(Buffer.byteLength(raw)).toBeGreaterThan(130 * 1024);
+    await expect(handleApply({ db, userId: outsiderId }, projectId, raw)).rejects.toMatchObject({ status: 404 });
+  });
+
   it("rejects an oversized body with 413", async () => {
     const huge = JSON.stringify({ pad: "x".repeat(MAX_APPLY_REQUEST_BYTES + 1) });
     await expect(handleApply({ db, userId: ownerId }, projectId, huge)).rejects.toMatchObject({

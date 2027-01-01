@@ -15,9 +15,10 @@ import { contentLengthExceeds } from "@/lib/agent/bodyLimit";
 import { MAX_APPLY_REQUEST_BYTES, readAgentEnv } from "@/lib/agent/config";
 import { handleApply } from "@/lib/agent/proposals/apply";
 
-// A 100-entry list is 100 SEQUENTIAL add_item calls (each derives the next sortIndex), so it can take
-// a while on a cold database. Must be a literal: Next reads route segment config statically.
-export const maxDuration = 60;
+// A 100-entry card is 100 SEQUENTIAL add_item calls (each derives the next sortIndex) plus catalog
+// lookups and upserts: roughly 600-800 queries, which can exceed 60 s on a cold Neon connection.
+// 120 matches the agent route. Must be a literal: Next reads route segment config statically.
+export const maxDuration = 120;
 
 // Next.js 16 App Router: a dynamic route's `params` is a Promise and MUST be awaited.
 type Context = { params: Promise<{ projectId: string }> };

@@ -136,11 +136,14 @@ export const MAX_CARD_EVENTS = 20;
 /** Longest card title kept in a card-event note (the title is user-visible text echoed to the model). */
 export const MAX_CARD_EVENT_TITLE_CHARS = 120;
 /**
- * The apply route refuses a body above this many bytes (413). 100 lines of the longest legal
- * fields (~620 bytes each as ASCII JSON) plus 50 recipes still fit; anything bigger is not a card
- * the UI could have produced. A realistic 100-line card is ~15 KiB.
+ * The apply route refuses a body above this many bytes (413). This is ONLY an abuse guard (memory),
+ * not a content rule: the real limits are the field and line caps in parseApply, and the byte cap
+ * must never be the one that rejects a legal card. Worst legal 100-line card with 50 recipe refs,
+ * measured: ~59 KB as ASCII, ~139 KB with CJK text (3 bytes per character), ~259 KB when the text
+ * is JSON-escaped control characters (6 bytes per character). All fit below 512 KiB, the same cap
+ * as a whole agent turn request (MAX_REQUEST_BYTES). A realistic 100-line card is ~15 KiB.
  */
-export const MAX_APPLY_REQUEST_BYTES = 128 * 1024;
+export const MAX_APPLY_REQUEST_BYTES = MAX_REQUEST_BYTES;
 
 // ---------------------------------------------------------------------------
 // Environment

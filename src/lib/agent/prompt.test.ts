@@ -35,6 +35,15 @@ describe("SYSTEM_PROMPT", () => {
     }
   });
 
+  it("tells the model the follow-up list id comes from the card-event note and to wait for Übernehmen", async () => {
+    const { proposeAddEntriesTool } = await import("./tools/proposeAddEntries");
+    const d = proposeAddEntriesTool.definition.description;
+    for (const phrase of ["get_project_overview", "[Karten: …]", "AFTER the user took that card over", "wait until the first card is übernommen"]) {
+      expect(d).toContain(phrase);
+    }
+    expect(SYSTEM_PROMPT).toContain("übernommen als Liste");
+  });
+
   it("names get_project_overview as the source of today's date", () => {
     expect(SYSTEM_PROMPT).toMatch(/get_project_overview[^.]*today/);
   });
