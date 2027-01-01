@@ -111,9 +111,9 @@ describe("CatalogBrowser", () => {
   });
 
   it("dispatches the edit action with the delete intent once deletion is confirmed", async () => {
-    // Implementation takes no parameters on purpose: the assertion reads
-    // mock.calls[0][1] (the FormData React passes into useActionState).
-    const editAction = vi.fn(async (): Promise<CatalogFormState> => CATALOG_FORM_IDLE);
+    // The stub need not use parameters; its action type still records React's previous state and
+    // FormData in mock.calls[0][1], so the submitted payload can be checked without a cast.
+    const editAction = vi.fn<Parameters<typeof CatalogBrowser>[0]["editAction"]>(async (): Promise<CatalogFormState> => CATALOG_FORM_IDLE);
     renderBrowser({ editAction });
 
     await userEvent.click(screen.getByRole("button", { name: /Milch/ }));
@@ -121,13 +121,13 @@ describe("CatalogBrowser", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Artikel löschen/ }));
 
     expect(editAction).toHaveBeenCalledTimes(1);
-    const formData = editAction.mock.calls[0][1] as FormData;
+    const formData = editAction.mock.calls[0][1];
     expect(formData.get("intent")).toBe("delete");
     expect(formData.get("catalogItemId")).toBe(milch.id);
   });
 
   it("dispatches the edit action with the merge intent and the target id", async () => {
-    const editAction = vi.fn(async (): Promise<CatalogFormState> => CATALOG_FORM_IDLE);
+    const editAction = vi.fn<Parameters<typeof CatalogBrowser>[0]["editAction"]>(async (): Promise<CatalogFormState> => CATALOG_FORM_IDLE);
     renderBrowser({ editAction });
 
     await userEvent.click(screen.getByRole("button", { name: /Milch/ }));
@@ -140,7 +140,7 @@ describe("CatalogBrowser", () => {
     await userEvent.click(screen.getByRole("button", { name: /verschwindet aus dem Katalog/ }));
 
     expect(editAction).toHaveBeenCalledTimes(1);
-    const formData = editAction.mock.calls[0][1] as FormData;
+    const formData = editAction.mock.calls[0][1];
     expect(formData.get("intent")).toBe("merge");
     expect(formData.get("catalogItemId")).toBe(milch.id);
     expect(formData.get("intoId")).toBe(nudeln.id);

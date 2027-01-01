@@ -33,7 +33,15 @@ function renderSheet(overrides: Partial<Parameters<typeof RevokeSheet>[0]> = {})
 describe("RevokeSheet", () => {
   beforeEach(() => {
     mockPush.mockClear();
-    vi.mocked(useRouter).mockReturnValue({ push: mockPush } as ReturnType<typeof useRouter>);
+    // A complete router test double keeps framework API changes visible to the type checker.
+    vi.mocked(useRouter).mockReturnValue({
+      push: mockPush,
+      back: vi.fn(),
+      forward: vi.fn(),
+      refresh: vi.fn(),
+      replace: vi.fn(),
+      prefetch: vi.fn(),
+    });
   });
 
   it("is an open dialog titled with the email", () => {

@@ -1,3 +1,4 @@
+import { parseTurnRequest } from "../history/validate";
 import { describe, expect, it } from "vitest";
 import { createOpenRouterLlm, fromOpenAiCompletion, toOpenAiMessages } from "./openrouter";
 import { LlmUnavailableError, type LlmRequest } from "./types";
@@ -158,5 +159,27 @@ describe("fromOpenAiCompletion", () => {
       }) as never,
     );
     expect(answer.toolCalls).toEqual([]);
+  });
+});
+
+// Provider ids must survive storage and the next request's strict call/result validation.
+describe("tool-call ids", () => {
+  it.each([
+    ["re-ids a duplicate tool-call id within one round", ["c1", "c1"], ["c1", "c1_1"]],
+    ["re-ids an empty id and never collides with an existing one", ["", "call_0", ""], ["call_1", "call_0", "call_2"]],
+    ["leaves unique ids untouched", ["a", "b"], ["a", "b"]],
+  ])("%s", (_name, ids, expected) => {
+    const toolCalls = fromOpenAiCompletion(completion({
+      content: null,
+      tool_calls: ids.map((id) => ({ id, type: "function", function: { name: "get_catalog", arguments: "{}" } })),
+    }) as never).toolCalls;
+    expect(toolCalls.map((call) => call.id)).toEqual(expected);
+    expect(toolCalls.map(({ name, arguments: args }) => [name, args])).toEqual(ids.map(() => ["get_catalog", "{}"]));
+    expect(() => parseTurnRequest({ history: [
+      { role: "user", content: "x" },
+      { role: "assistant", content: null, toolCalls },
+      ...toolCalls.map((call) => ({ role: "tool", toolCallId: call.id, content: "{}" })),
+      { role: "assistant", content: "ok" },
+    ], message: { text: "y" } })).not.toThrow();
   });
 });

@@ -68,6 +68,27 @@ export function toOpenAiMessages(system: string, messages: ChatMessage[]): ChatC
 }
 
 /**
+ * Repairs duplicate or empty provider ids before they reach stored history: its validator rejects
+ * duplicate ids, which would otherwise make the next turn fail as „Verlauf ungültig“.
+ */
+export function dedupeToolCallIds(calls: ToolCall[]): ToolCall[] {
+  // Reserve original ids first so a generated replacement cannot steal a later call's valid id.
+  const reserved = new Set(calls.map((call) => call.id).filter(Boolean));
+  const seen = new Set<string>();
+  return calls.map((call, index) => {
+    if (call.id && !seen.has(call.id)) {
+      seen.add(call.id);
+      return call;
+    }
+    let suffix = index;
+    let id = `${call.id || "call"}_${suffix}`;
+    while (reserved.has(id) || seen.has(id)) id = `${call.id || "call"}_${++suffix}`;
+    seen.add(id);
+    return { ...call, id };
+  });
+}
+
+/**
  * Translates a Chat Completions answer into our response shape.
  *
  * - An empty string answer becomes null, so the loop has one "no text" case to handle, not two.
@@ -87,7 +108,7 @@ export function fromOpenAiCompletion(completion: ChatCompletion): LlmResponse {
   );
   return {
     text: message?.content ? message.content : null,
-    toolCalls,
+    toolCalls: dedupeToolCallIds(toolCalls),
     usage: {
       promptTokens: completion.usage?.prompt_tokens ?? 0,
       completionTokens: completion.usage?.completion_tokens ?? 0,

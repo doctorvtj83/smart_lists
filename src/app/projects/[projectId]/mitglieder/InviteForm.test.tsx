@@ -6,13 +6,14 @@ import { InviteForm, INVITE_FORM_IDLE, type InviteFormState } from "./InviteForm
 
 describe("InviteForm", () => {
   it("submits the typed email", async () => {
-    const action = vi.fn(async (): Promise<InviteFormState> => INVITE_FORM_IDLE);
+    // Preserve the component's action signature so recorded calls expose the actual FormData type.
+    const action = vi.fn<Parameters<typeof InviteForm>[0]["action"]>(async (): Promise<InviteFormState> => INVITE_FORM_IDLE);
     render(<InviteForm action={action} />);
 
     await userEvent.type(screen.getByLabelText("E-Mail-Adresse"), "anna@web.de");
     await userEvent.click(screen.getByRole("button", { name: "Einladen" }));
 
-    const formData = action.mock.calls[0][1] as FormData;
+    const formData = action.mock.calls[0][1];
     expect(formData.get("email")).toBe("anna@web.de");
   });
 

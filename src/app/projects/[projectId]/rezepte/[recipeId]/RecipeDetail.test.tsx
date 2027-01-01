@@ -12,7 +12,8 @@ const lines: RecipeLine[] = [
   { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", name: "Salz", quantity: null, unit: null },
 ];
 
-const idle = async (): Promise<RecipeFormState> => RECIPE_FORM_IDLE;
+// Keep the action's argument tuple so vi.fn(idle) records typed state and FormData in these tests.
+const idle: Parameters<typeof RecipeDetail>[0]["addLineAction"] = async (): Promise<RecipeFormState> => RECIPE_FORM_IDLE;
 const defaultLabels = recipeLabels({ recipeLabelSingular: "Rezept", recipeLabelPlural: "Rezepte" });
 
 function renderDetail(overrides: Partial<Parameters<typeof RecipeDetail>[0]> = {}) {
@@ -66,7 +67,7 @@ describe("RecipeDetail", () => {
 
     // The SERVER parses the quantity (addRecipeItemFromRow) — the row only sends the raw text.
     expect(addLineAction).toHaveBeenCalled();
-    const formData = addLineAction.mock.calls[0][1] as FormData;
+    const formData = addLineAction.mock.calls[0][1];
     expect(formData.get("text")).toBe("500 g Hackfleisch");
   });
 

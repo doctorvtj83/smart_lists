@@ -13,7 +13,8 @@ const milch: RecipeLine = {
   unit: "l",
 };
 
-const idle = async (): Promise<RecipeFormState> => RECIPE_FORM_IDLE;
+// Keep the action's argument tuple so vi.fn(idle) records typed state and FormData in these tests.
+const idle: Parameters<typeof RecipeItemSheet>[0]["updateAction"] = async (): Promise<RecipeFormState> => RECIPE_FORM_IDLE;
 
 function renderSheet(overrides: Partial<Parameters<typeof RecipeItemSheet>[0]> = {}) {
   const props = {
@@ -59,7 +60,7 @@ describe("RecipeItemSheet", () => {
     await user.type(screen.getByLabelText("Menge"), "0,5");
     await user.click(screen.getByRole("button", { name: "Fertig" }));
 
-    const formData = updateAction.mock.calls[0][1] as FormData;
+    const formData = updateAction.mock.calls[0][1];
     // The raw German string travels; the SERVER calls parseGermanDecimal, so there is one parser.
     expect(formData.get("quantity")).toBe("0,5");
     expect(formData.get("recipeItemId")).toBe(milch.id);
@@ -73,7 +74,7 @@ describe("RecipeItemSheet", () => {
     await user.clear(screen.getByLabelText("Menge"));
     await user.click(screen.getByRole("button", { name: "Fertig" }));
 
-    const formData = updateAction.mock.calls[0][1] as FormData;
+    const formData = updateAction.mock.calls[0][1];
     expect(formData.get("quantity")).toBe("");
   });
 
@@ -114,7 +115,7 @@ describe("RecipeItemSheet", () => {
 
     await user.click(screen.getByRole("button", { name: "Entfernen" }));
 
-    const formData = removeAction.mock.calls[0][1] as FormData;
+    const formData = removeAction.mock.calls[0][1];
     expect(formData.get("recipeItemId")).toBe(milch.id);
   });
 

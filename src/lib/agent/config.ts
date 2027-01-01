@@ -102,6 +102,13 @@ export const RECENT_LISTS_DEFAULT = 5;
 /** …and never more than this many (spec §3). */
 export const RECENT_LISTS_MAX = 10;
 
+// --- Slice 24: proposals, apply, history size ---
+
+/** Below MAX_HISTORY_MESSAGES so a trimmed history leaves room for the next turn. */
+export const HISTORY_TRIM_MESSAGES = 200;
+/** Below the request cap so history plus one maximal UTF-8 user message fits the next request. */
+export const HISTORY_TRIM_BYTES = 256 * 1024;
+
 // ---------------------------------------------------------------------------
 // Environment
 // ---------------------------------------------------------------------------

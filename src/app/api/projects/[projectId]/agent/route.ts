@@ -10,7 +10,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserId } from "@/lib/auth/session";
 import { toErrorResponse } from "@/lib/http/errors";
-import { readAgentEnv } from "@/lib/agent/config";
+import { contentLengthExceeds } from "@/lib/agent/bodyLimit";
+import { MAX_REQUEST_BYTES, readAgentEnv } from "@/lib/agent/config";
 import { createOpenRouterLlm } from "@/lib/agent/llm/openrouter";
 import { handleAgentTurn } from "@/lib/agent/turn";
 
@@ -34,6 +35,12 @@ export async function POST(request: Request, { params }: Context) {
   // preview deployment must not reveal anything about it.
   const env = readAgentEnv();
   if (!env) return NextResponse.json({ error: "Nicht gefunden" }, { status: 404 });
+
+  // Reject a known oversized body before identity work or request.text() buffers it into memory.
+  // The core still measures actual bytes when Content-Length is missing or invalid.
+  if (contentLengthExceeds(request, MAX_REQUEST_BYTES)) {
+    return NextResponse.json({ error: "Nachricht zu groß" }, { status: 413 });
+  }
 
   try {
     const userId = await requireUserId();

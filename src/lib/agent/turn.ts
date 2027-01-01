@@ -4,7 +4,7 @@ import { requireMembership } from "@/lib/projects/guard";
 import { MAX_REQUEST_BYTES } from "./config";
 import { parseTurnRequest } from "./history/validate";
 import { LlmUnavailableError, type ChatMessage, type Llm } from "./llm/types";
-import { runTurn } from "./loop";
+import { emptyTurnUsage, runTurn } from "./loop";
 import { logTurnUsage } from "./usageLog";
 
 /** The banner text when the provider is down or timed out (spec §7, error cases). */
@@ -54,12 +54,15 @@ export async function handleAgentTurn(
   // Shared fields of both log lines below.
   const logBase = { projectId };
 
+  // Caller-owned accumulator: a rejected loop cannot return its partial counts, but can update these.
+  const usage = emptyTurnUsage();
   try {
     const result = await runTurn({
       llm: deps.llm,
       ctx: { db: deps.db, projectId, userId: deps.userId, recipesEnabled: project.recipesEnabled, now: started },
       history,
       text,
+      usage,
     });
     logTurnUsage(
       {
@@ -75,15 +78,21 @@ export async function handleAgentTurn(
     );
     return { reply: result.reply, history: result.history };
   } catch (error) {
-    if (error instanceof LlmUnavailableError) {
-      // The usage of rounds that did succeed is lost with the exception; zeros keep the line honest
-      // about what we know, and the outcome alone is what an outage investigation needs.
-      logTurnUsage(
-        { ...logBase, outcome: "unavailable", rounds: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, durationMs: now().getTime() - started.getTime() },
-        deps.log,
-      );
-      throw new ApiError(502, AGENT_UNAVAILABLE_MESSAGE);
-    }
+    // Successful rounds were already charged even when a later provider call or tool fails.
+    // Log those partial counts once for every loop failure; validation before the loop stays unlogged.
+    logTurnUsage(
+      {
+        ...logBase,
+        outcome: error instanceof LlmUnavailableError ? "unavailable" : "error",
+        rounds: usage.rounds,
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        cachedTokens: usage.cachedTokens,
+        durationMs: now().getTime() - started.getTime(),
+      },
+      deps.log,
+    );
+    if (error instanceof LlmUnavailableError) throw new ApiError(502, AGENT_UNAVAILABLE_MESSAGE);
     throw error;
   }
 }
