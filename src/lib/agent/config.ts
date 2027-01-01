@@ -104,6 +104,11 @@ export const RECENT_LISTS_MAX = 10;
 
 // --- Slice 24: proposals, apply, history size ---
 
+/** A proposal card carries at most this many entries/lines (keeps the card and the apply body small). */
+export const MAX_PROPOSAL_LINES = 50;
+/** A catalog card carries at most this many changes. */
+export const MAX_CATALOG_CHANGES = 20;
+
 /** Below MAX_HISTORY_MESSAGES so a trimmed history leaves room for the next turn. */
 export const HISTORY_TRIM_MESSAGES = 200;
 /** Below the request cap so history plus one maximal UTF-8 user message fits the next request. */
