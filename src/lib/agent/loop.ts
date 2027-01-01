@@ -1,5 +1,7 @@
 import {
   HISTORY_TOKEN_BUDGET,
+  HISTORY_TRIM_MESSAGES,
+  HISTORY_TRIM_BYTES,
   MAX_OUTPUT_TOKENS,
   MAX_TOOL_ROUNDS,
   TOOL_RESULT_MARKER_THRESHOLD,
@@ -130,7 +132,7 @@ export async function runTurn(input: {
   const history = trimHistory(
     applyMarkers(messages, markers, TOOL_RESULT_MARKER_THRESHOLD),
     usage.lastPromptTokens,
-    HISTORY_TOKEN_BUDGET,
+    { tokenBudget: HISTORY_TOKEN_BUDGET, maxMessages: HISTORY_TRIM_MESSAGES, maxBytes: HISTORY_TRIM_BYTES },
   );
   return { reply: finalReply, history, usage, hitRoundLimit, truncated };
 }
