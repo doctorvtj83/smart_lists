@@ -3,13 +3,13 @@ import { createOpenRouterLlm, fromOpenAiCompletion, toOpenAiMessages } from "./o
 import { LlmUnavailableError, type LlmRequest } from "./types";
 
 // A minimal Chat Completions answer in the provider's wire format.
-function completion(message: Record<string, unknown>, usage?: Record<string, unknown>) {
+function completion(message: Record<string, unknown>, usage?: Record<string, unknown>, finishReason = "stop") {
   return {
     id: "gen-1",
     object: "chat.completion",
     created: 0,
     model: "m",
-    choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", ...message } }],
+    choices: [{ index: 0, finish_reason: finishReason, message: { role: "assistant", ...message } }],
     ...(usage ? { usage } : {}),
   };
 }
@@ -127,6 +127,7 @@ describe("fromOpenAiCompletion", () => {
       text: "Moment",
       toolCalls: [{ id: "c1", name: "get_catalog", arguments: "{}" }],
       usage: { promptTokens: 1200, completionTokens: 40, cachedTokens: 1024 },
+      truncated: false,
     });
   });
 
@@ -135,6 +136,17 @@ describe("fromOpenAiCompletion", () => {
       text: null,
       toolCalls: [],
       usage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0 },
+      truncated: false,
+    });
+  });
+
+  // Owner UAT 2027-01-01: on a 311-article catalog the model spent all max_tokens on (mandatory)
+  // reasoning and answered nothing. finish_reason "length" is the provider's signal for that cut.
+  it("marks an answer cut at max_tokens as truncated", () => {
+    expect(fromOpenAiCompletion(completion({ content: "" }, undefined, "length") as never).truncated).toBe(true);
+    expect(fromOpenAiCompletion(completion({ content: "Halb" }, undefined, "length") as never)).toMatchObject({
+      text: "Halb",
+      truncated: true,
     });
   });
 

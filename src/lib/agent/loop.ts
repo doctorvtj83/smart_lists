@@ -18,6 +18,14 @@ import type { ToolContext } from "./tools/types";
 export const ROUND_LIMIT_REPLY = "Das war zu viel auf einmal — versuch es in kleineren Schritten.";
 /** The fixed answer when the model returns neither text nor tool calls. */
 export const EMPTY_REPLY = "Dazu habe ich gerade keine Antwort — formuliere es bitte anders.";
+/**
+ * The fixed answer when the model's answer was cut at MAX_OUTPUT_TOKENS before any text (owner UAT
+ * 2027-01-01). It names the real cause — size — and the way out, instead of EMPTY_REPLY's
+ * „formuliere es bitte anders", which sent the user rewording a question that was fine.
+ */
+export const TRUNCATED_REPLY = "Das war zu umfangreich für eine Antwort — frag bitte gezielter, zum Beispiel nach einer Kategorie.";
+/** Appended to a partial answer that was cut at MAX_OUTPUT_TOKENS, so a cut-off list is not read as complete. */
+export const TRUNCATED_NOTE = "\n\n(Antwort gekürzt — frag gezielter nach, wenn etwas fehlt.)";
 
 /** Token counts of one turn, summed over its model calls (they feed the usage log, spec §7). */
 export interface TurnUsage {
@@ -37,6 +45,8 @@ export interface TurnResult {
   history: ChatMessage[];
   usage: TurnUsage;
   hitRoundLimit: boolean;
+  /** The final answer was cut at MAX_OUTPUT_TOKENS; logged as its own outcome to calibrate the budget. */
+  truncated: boolean;
 }
 
 /**
@@ -73,6 +83,7 @@ export async function runTurn(input: {
   const usage: TurnUsage = { rounds: 0, lastPromptTokens: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
 
   let reply: string | null = null;
+  let truncated = false;
   while (usage.rounds < MAX_TOOL_ROUNDS) {
     const response = await llm.complete({ system: SYSTEM_PROMPT, messages, tools, maxTokens: MAX_OUTPUT_TOKENS });
     usage.rounds += 1;
@@ -82,9 +93,17 @@ export async function runTurn(input: {
     usage.cachedTokens += response.usage.cachedTokens;
 
     if (response.toolCalls.length === 0) {
-      reply = response.text ?? EMPTY_REPLY;
+      if (response.truncated) {
+        // Cut at max_tokens: keep what was written (marked as shortened), or say it was too much.
+        truncated = true;
+        reply = response.text ? `${response.text}${TRUNCATED_NOTE}` : TRUNCATED_REPLY;
+      } else {
+        reply = response.text ?? EMPTY_REPLY;
+      }
       break;
     }
+    // A cut that lands inside a tool call leaves its arguments as broken JSON: runToolCall turns that
+    // into an error result like any other invalid call, and the model retries in the next round.
 
     messages.push({ role: "assistant", content: response.text, toolCalls: response.toolCalls });
     // All calls of one round run in parallel (spec §2.4 point 2): they are independent reads, and
@@ -113,5 +132,5 @@ export async function runTurn(input: {
     usage.lastPromptTokens,
     HISTORY_TOKEN_BUDGET,
   );
-  return { reply: finalReply, history, usage, hitRoundLimit };
+  return { reply: finalReply, history, usage, hitRoundLimit, truncated };
 }

@@ -74,9 +74,12 @@ export function toOpenAiMessages(system: string, messages: ChatMessage[]): ChatC
  * - Only `function` tool calls are kept: we offer no other kind, so anything else is noise.
  * - `cached_tokens` is how OpenAI-compatible providers report prompt-cache hits; a provider that
  *   omits usage simply reports zeros rather than crashing the turn.
+ * - `finish_reason: "length"` means the answer hit max_tokens. It becomes `truncated`, because with
+ *   mandatory reasoning the cut often lands before the first word of the answer.
  */
 export function fromOpenAiCompletion(completion: ChatCompletion): LlmResponse {
-  const message = completion.choices[0]?.message;
+  const choice = completion.choices[0];
+  const message = choice?.message;
   const toolCalls: ToolCall[] = (message?.tool_calls ?? []).flatMap((call) =>
     call.type === "function"
       ? [{ id: call.id, name: call.function.name, arguments: call.function.arguments }]
@@ -90,6 +93,7 @@ export function fromOpenAiCompletion(completion: ChatCompletion): LlmResponse {
       completionTokens: completion.usage?.completion_tokens ?? 0,
       cachedTokens: completion.usage?.prompt_tokens_details?.cached_tokens ?? 0,
     },
+    truncated: choice?.finish_reason === "length",
   };
 }
 

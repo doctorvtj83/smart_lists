@@ -57,6 +57,19 @@ met, with two UAT caveats (§2, step 12). No schema change and no migration.
     (sign-out), so a discarded chat cannot come back. Each fix had a test that failed first. The
     deferred minors are listed in the PR.
 
+14. **Owner UAT fix: answers cut by reasoning.** A whole-catalog review (311 articles) answered
+    „formuliere es bitte anders". Replaying the round showed `finish_reason: "length"` at 4 000
+    tokens, nearly all of it reasoning, in 7 of 8 runs. This model's reasoning cannot be switched
+    off, and `effort` and a reasoning budget are ignored. The fix has three parts:
+    - A prompt rule: short reasoning, report the clearest findings.
+    - `MAX_OUTPUT_TOKENS` 10 000, with `LLM_TIMEOUT_MS` 50 s and `TURN_DEADLINE_MS` 60 s to match.
+    - The adapter maps the cut to `truncated`, which gives an honest reply and the log outcome
+      `truncated`.
+
+    The owner's turn replayed with the real code: 4 of 4 answered. An automated run of 12 test
+    prompts against the owner's dev project found all answers consistent with the database.
+    Measurements are in `docs/agent/slice-23-spike.md`, "Output budget".
+
 ## 3. Core components built
 
 - `src/lib/agent/config.ts` — limits, `AGENT_MODEL`, `readAgentEnv`/`isAgentConfigured` (the key is the only switch).

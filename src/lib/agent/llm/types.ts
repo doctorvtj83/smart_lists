@@ -64,6 +64,12 @@ export interface LlmResponse {
   text: string | null;
   toolCalls: ToolCall[];
   usage: Usage;
+  /**
+   * The answer was cut off at maxTokens (OpenAI-compatible `finish_reason: "length"`). Reasoning
+   * counts against that limit, so a cut answer can arrive with no text at all; the loop must not
+   * mistake that for the model having nothing to say.
+   */
+  truncated: boolean;
 }
 
 /** The port itself. */

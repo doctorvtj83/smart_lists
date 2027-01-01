@@ -9,7 +9,8 @@
 /** Everything one line carries. Adding a field means checking it carries no content. */
 export interface TurnLogEntry {
   projectId: string;
-  outcome: "ok" | "round_limit" | "unavailable";
+  /** truncated: the final answer hit MAX_OUTPUT_TOKENS — the signal to recalibrate that budget. */
+  outcome: "ok" | "round_limit" | "truncated" | "unavailable";
   rounds: number;
   promptTokens: number;
   completionTokens: number;

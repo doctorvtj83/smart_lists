@@ -35,3 +35,13 @@ describe("readAgentEnv", () => {
 it("pins the spec's fixed start values", () => {
   expect([MAX_TOOL_ROUNDS, IMAGE_MAX_EDGE_PX, HISTORY_TTL_HOURS]).toEqual([6, 1500, 12]);
 });
+
+// Owner UAT 2027-01-01 (docs/agent/slice-23-spike.md, "Output budget"): a whole-catalog review needs
+// up to ~8 500 completion tokens, because this model's reasoning is mandatory and counts against
+// max_tokens. The measured throughput was 180–300 tokens/s, so one call must be allowed enough time
+// to write the full budget at 200 tokens/s, or a long answer turns into „nicht erreichbar".
+it("gives one call room for a whole-catalog review, and the time to write it", async () => {
+  const { MAX_OUTPUT_TOKENS, LLM_TIMEOUT_MS } = await import("./config");
+  expect(MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(10_000);
+  expect(MAX_OUTPUT_TOKENS / (LLM_TIMEOUT_MS / 1000)).toBeLessThanOrEqual(200);
+});

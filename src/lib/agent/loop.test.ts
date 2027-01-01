@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { HISTORY_TOKEN_BUDGET, MAX_TOOL_ROUNDS, TOOL_RESULT_MARKER_THRESHOLD, TURN_DEADLINE_MS } from "./config";
 import { parseTurnRequest } from "./history/validate";
 import { assistant, toolTurn, user } from "./history/fixtures";
-import { FakeLlm, fakeText, fakeToolCalls } from "./llm/fake";
+import { FakeLlm, fakeText, fakeToolCalls, fakeTruncated } from "./llm/fake";
 import { LlmUnavailableError, type ToolCall } from "./llm/types";
-import { EMPTY_REPLY, ROUND_LIMIT_REPLY, runTurn } from "./loop";
+import { EMPTY_REPLY, ROUND_LIMIT_REPLY, TRUNCATED_NOTE, TRUNCATED_REPLY, runTurn } from "./loop";
 import { SYSTEM_PROMPT } from "./prompt";
 import { toolDefinitions, type ToolOutcome } from "./tools/registry";
 import type { ToolContext } from "./tools/types";
@@ -108,7 +108,7 @@ describe("runTurn", () => {
   });
 
   it("uses EMPTY_REPLY when the model answers with neither text nor calls", async () => {
-    const llm = new FakeLlm([{ text: null, toolCalls: [], usage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0 } }]);
+    const llm = new FakeLlm([{ text: null, toolCalls: [], usage: { promptTokens: 0, completionTokens: 0, cachedTokens: 0 }, truncated: false }]);
     const r = await runTurn({ llm, ctx, history: [], text: "x", runTool: fakeRunner().runTool });
     expect(r.reply).toBe(EMPTY_REPLY);
     expect(r.reply).toBe("Dazu habe ich gerade keine Antwort — formuliere es bitte anders.");
@@ -178,5 +178,29 @@ describe("runTurn", () => {
     const { LLM_TIMEOUT_MS } = await import("./config");
     // A round started just before the deadline may still take a full call timeout (plus tools).
     expect(TURN_DEADLINE_MS + LLM_TIMEOUT_MS).toBeLessThanOrEqual(120_000 - 5_000);
+  });
+  // Owner UAT 2027-01-01: a cut answer used to surface as EMPTY_REPLY („formuliere es bitte anders"),
+  // which blamed the wording. A cut is about size, so the reply says so and suggests narrowing down.
+  it("answers a cut answer without text with TRUNCATED_REPLY and reports it", async () => {
+    const llm = new FakeLlm([fakeToolCalls([{ name: "get_catalog", args: {} }]), fakeTruncated(null)]);
+    const { runTool } = fakeRunner();
+    const r = await runTurn({ llm, ctx, history: [], text: "Prüf den Katalog", runTool });
+    expect(r.reply).toBe(TRUNCATED_REPLY);
+    expect(r.reply).not.toBe(EMPTY_REPLY);
+    expect(r.truncated).toBe(true);
+    expect(r.history.at(-1)).toEqual(assistant(TRUNCATED_REPLY));
+    expect(() => parseTurnRequest({ history: r.history, message: { text: "weiter" } })).not.toThrow();
+  });
+
+  it("keeps the text of a cut answer and adds the note that it was shortened", async () => {
+    const llm = new FakeLlm([fakeTruncated("- Apfel / Äpfel\n- Avo")]);
+    const r = await runTurn({ llm, ctx, history: [], text: "Doubletten?", runTool: fakeRunner().runTool });
+    expect(r.reply).toBe(`- Apfel / Äpfel\n- Avo${TRUNCATED_NOTE}`);
+    expect(r.truncated).toBe(true);
+  });
+
+  it("reports an uncut turn as not truncated", async () => {
+    const r = await runTurn({ llm: new FakeLlm([fakeText("ok")]), ctx, history: [], text: "x", runTool: fakeRunner().runTool });
+    expect(r.truncated).toBe(false);
   });
 });

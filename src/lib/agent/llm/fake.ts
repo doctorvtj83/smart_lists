@@ -61,7 +61,15 @@ function usageOf(usage: Partial<Usage> = {}): Usage {
 
 /** A script entry for a plain text answer. */
 export function fakeText(text: string, usage?: Partial<Usage>): LlmResponse {
-  return { text, toolCalls: [], usage: usageOf(usage) };
+  return { text, toolCalls: [], usage: usageOf(usage), truncated: false };
+}
+
+/**
+ * A script entry for an answer cut off at maxTokens: no text at all (reasoning used the whole
+ * budget) or a partial text. Mirrors what the adapter makes of `finish_reason: "length"`.
+ */
+export function fakeTruncated(text: string | null, usage?: Partial<Usage>): LlmResponse {
+  return { text, toolCalls: [], usage: usageOf(usage), truncated: true };
 }
 
 /**
@@ -80,5 +88,6 @@ export function fakeToolCalls(
       arguments: JSON.stringify(call.args),
     })),
     usage: usageOf(usage),
+    truncated: false,
   };
 }

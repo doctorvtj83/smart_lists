@@ -4,7 +4,7 @@ import { ApiError } from "@/lib/http/errors";
 import { resetDb } from "@/test/reset-db";
 import { MAX_REQUEST_BYTES } from "./config";
 import { INVALID_HISTORY_MESSAGE } from "./history/validate";
-import { FakeLlm, fakeText, fakeToolCalls } from "./llm/fake";
+import { FakeLlm, fakeText, fakeToolCalls, fakeTruncated } from "./llm/fake";
 import { LlmUnavailableError } from "./llm/types";
 import { AGENT_UNAVAILABLE_MESSAGE, handleAgentTurn } from "./turn";
 
@@ -84,6 +84,12 @@ describe("handleAgentTurn", () => {
     const llm = new FakeLlm(Array.from({ length: 6 }, () => fakeToolCalls([{ name: "get_suggestions", args: {} }])));
     await handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("x"));
     expect(JSON.parse(lines[0])).toMatchObject({ outcome: "round_limit", rounds: 6 });
+  });
+
+  it("logs outcome truncated when the answer was cut at max_tokens", async () => {
+    const llm = new FakeLlm([fakeTruncated(null, { completionTokens: 12_000 })]);
+    await handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("x"));
+    expect(JSON.parse(lines[0])).toMatchObject({ outcome: "truncated", completionTokens: 12_000 });
   });
 
   it("offers no recipe tools when the project has recipes off, and all when on", async () => {

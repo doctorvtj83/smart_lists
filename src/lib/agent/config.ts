@@ -29,8 +29,17 @@ export const AGENT_REASONING_EFFORT: "low" | "medium" | "high" = "low";
 /** Model calls per turn. A typical turn needs 2–3; the rest is headroom against tool loops. */
 export const MAX_TOOL_ROUNDS = 6;
 
-/** Bounds one answer. Reasoning tokens count against it: a short German answer measured 237–397 tokens (docs/agent/slice-23-spike.md). */
-export const MAX_OUTPUT_TOKENS = 4_000;
+/**
+ * Bounds one answer. Reasoning tokens count against it, and for this model reasoning is mandatory
+ * (it cannot be switched off, and `effort`/a reasoning budget are ignored).
+ *
+ * A short German answer measured 237–397 tokens, but a whole-catalog review (311 articles, owner
+ * UAT 2027-01-01) needed up to ~8 500: at the first value, 4 000, seven of eight runs were cut
+ * before writing a single word of the answer. 10 000 leaves headroom above that; together with the
+ * short-reasoning rule in prompt.ts such a review measured 2 600–4 000 tokens
+ * (docs/agent/slice-23-spike.md, "Output budget"). Cost of a full budget: ~$0.003.
+ */
+export const MAX_OUTPUT_TOKENS = 10_000;
 
 /**
  * When the measured prompt tokens of a turn's last call exceed this, the oldest turns are dropped
@@ -44,8 +53,14 @@ export const HISTORY_TOKEN_BUDGET = 30_000;
  */
 export const TOOL_RESULT_MARKER_THRESHOLD = 2_000;
 
-/** One model call may take this long before the provider counts as unreachable. */
-export const LLM_TIMEOUT_MS = 30_000;
+/**
+ * One model call may take this long before the provider counts as unreachable.
+ *
+ * Sized from MAX_OUTPUT_TOKENS: the measured throughput was 180–300 tokens/s, so 50 s lets one call
+ * write the full 10 000-token budget at 200 tokens/s (pinned by config.test.ts). Shorter, and a long
+ * but healthy answer would surface as „nicht erreichbar".
+ */
+export const LLM_TIMEOUT_MS = 50_000;
 
 /**
  * After this much wall-clock time a turn starts no new model round (final review of Slice 23).
@@ -53,9 +68,9 @@ export const LLM_TIMEOUT_MS = 30_000;
  * Why: MAX_TOOL_ROUNDS × LLM_TIMEOUT_MS = 180 s, more than the route's maxDuration of 120 s. Without
  * a deadline a slow provider day lets the platform kill the function mid-turn: no answer, no log
  * line. A round started just before the deadline can still take a full call timeout plus its tools,
- * so 85 s + 30 s leaves 5 s of headroom under 120 s (pinned by loop.test.ts).
+ * so 60 s + 50 s leaves 10 s of headroom under 120 s (pinned by loop.test.ts).
  */
-export const TURN_DEADLINE_MS = 85_000;
+export const TURN_DEADLINE_MS = 60_000;
 
 /** Longest image edge after on-device downscaling (Slice 25). Fixed by the spec. */
 export const IMAGE_MAX_EDGE_PX = 1500;

@@ -64,7 +64,7 @@ export async function handleAgentTurn(
     logTurnUsage(
       {
         ...logBase,
-        outcome: result.hitRoundLimit ? "round_limit" : "ok",
+        outcome: result.hitRoundLimit ? "round_limit" : result.truncated ? "truncated" : "ok",
         rounds: result.usage.rounds,
         promptTokens: result.usage.promptTokens,
         completionTokens: result.usage.completionTokens,
