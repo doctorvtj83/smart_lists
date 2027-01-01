@@ -3,6 +3,7 @@ import { getOrCreateCatalogItem } from "@/lib/catalog/catalog";
 import { mergeCatalogArticles } from "@/lib/catalog/mergeArticles";
 import { updateCatalogArticle } from "@/lib/catalog/manage";
 import { ApiError } from "@/lib/http/errors";
+import { normalizeName } from "@/lib/catalog/normalize";
 import { requireListAccess } from "@/lib/lists/access";
 import { createList } from "@/lib/lists/lists";
 import { applyOperation } from "@/lib/lists/operations";
@@ -95,9 +96,8 @@ async function applyNewList(
   ctx: ApplyContext,
   request: Extract<ApplyRequest, { kind: "new_list" }>,
 ): Promise<ApplyResult> {
-  if (request.entries.length === 0 && request.recipes.length === 0) {
-    throw new ApiError(400, NOTHING_TO_APPLY);
-  }
+  // No „nothing to apply“ check here, on purpose: only PROPOSING an empty list is refused (Task 5).
+  // The user may have switched every line off, and an empty named list is a legal result.
   const settings = request.recipes.length > 0 ? await loadRecipeSettings(db, ctx.projectId) : null;
   // Before anything is written: recipes that cannot apply must not leave an empty list behind.
   if (settings && !settings.enabled) throw new ApiError(409, RECIPES_OFF);
@@ -108,8 +108,25 @@ async function applyNewList(
   if (existing && existing.projectId !== ctx.projectId) throw new ApiError(409, WRONG_PROJECT);
   if (existing?.status === "completed") throw new ApiError(409, "Die Liste ist bereits abgeschlossen");
 
-  const created = !existing;
-  const list = existing ?? (await createList(db, { projectId: ctx.projectId, name: request.name, id: request.listId }));
+  let created = !existing;
+  let list = existing;
+  if (!list) {
+    try {
+      list = await createList(db, { projectId: ctx.projectId, name: request.name, id: request.listId });
+    } catch (error) {
+      // CHECK-THEN-CREATE RACE (spec §5.2): two overlapping requests (double tap plus retry) can
+      // both pass the lookup above; the primary key then refuses the loser (P2002). Re-read by
+      // id: if the winner's list is there, this request is a replay and simply continues with it
+      // (every entry id is idempotent). Anything else is a real failure and surfaces unchanged.
+      const winner = await db.list.findUnique({ where: { id: request.listId } });
+      if (!winner) throw error;
+      if (winner.projectId !== ctx.projectId) throw new ApiError(409, WRONG_PROJECT);
+      if (winner.status === "completed") throw new ApiError(409, "Die Liste ist bereits abgeschlossen");
+      list = winner;
+      // We did not create it, so the compensating delete below must never remove it.
+      created = false;
+    }
+  }
   try {
     if (settings) {
       // The proposal id is the apply token: every operation id derives from it, so a retry
@@ -161,10 +178,21 @@ async function applyRecipe(
 
   const existing = await db.recipe.findUnique({ where: { id: request.recipeId } });
   if (existing && existing.projectId !== ctx.projectId) throw new ApiError(409, WRONG_PROJECT);
-  const created = !existing;
+  let created = !existing;
   // createRecipe throws its own 409 when the NAME is taken; the card shows that message.
   if (!existing) {
-    await createRecipe(db, { projectId: ctx.projectId, name: request.name, id: request.recipeId }, labels);
+    try {
+      await createRecipe(db, { projectId: ctx.projectId, name: request.name, id: request.recipeId }, labels);
+    } catch (error) {
+      // CHECK-THEN-CREATE RACE (spec §5.2): createRecipe maps the unique-constraint error (P2002)
+      // to its „name taken“ 409, so the error alone cannot tell a lost race from a real name clash.
+      // The recipe ID can: if a recipe with OUR id now exists in this project, the winner is this
+      // very card and we continue as a replay; otherwise the name really belongs to someone else.
+      const winner = await db.recipe.findUnique({ where: { id: request.recipeId } });
+      if (!winner) throw error;
+      if (winner.projectId !== ctx.projectId) throw new ApiError(409, WRONG_PROJECT);
+      created = false;
+    }
   }
 
   try {
@@ -197,29 +225,87 @@ async function applyRecipe(
   return { href: `/projects/${ctx.projectId}/rezepte/${request.recipeId}`, linkLabel: `${labels.singular} öffnen` };
 }
 
+/** Does an article with this id exist in this project? (project-scoped: a foreign id is „missing“) */
+async function articleExists(db: PrismaClient, projectId: string, id: string): Promise<boolean> {
+  return (await db.catalogItem.findFirst({ where: { id, projectId }, select: { id: true } })) !== null;
+}
+
+/**
+ * Is `id` missing BECAUSE an earlier attempt of THIS card already consumed it?
+ *
+ * Why: a card is retried as a whole (double tap, dropped connection), and later changes of the same
+ * card can delete the target of earlier ones: `update_defaults(A)` then `merge(A → B)`, or a chain
+ * `merge(A → B)`, `merge(B → C)`. On the retry A (and B) are gone, and „Artikel nicht gefunden“
+ * would make a card that DID succeed look broken forever. So a missing id counts as done only when
+ * the card itself explains it: some change of the card merges it into a survivor that exists (or
+ * that is itself explained, recursively), or renames it onto the name of an article that exists
+ * (a rename onto an existing name is a merge, see applyCatalogChange). An id that nothing in the
+ * card explains — a made-up or foreign one — stays a 404. `seen` guards against cyclic cards.
+ */
+async function consumedByCard(
+  db: PrismaClient,
+  projectId: string,
+  changes: CatalogChangeRequest[],
+  id: string,
+  seen: Set<string> = new Set(),
+): Promise<boolean> {
+  if (seen.has(id)) return false;
+  seen.add(id);
+  for (const change of changes) {
+    if (change.kind === "merge" && change.fromId === id) {
+      if (await articleExists(db, projectId, change.intoId)) return true;
+      if (await consumedByCard(db, projectId, changes, change.intoId, seen)) return true;
+    }
+    if (change.kind === "rename" && change.catalogItemId === id) {
+      const survivor = await db.catalogItem.findUnique({
+        where: { projectId_normalizedName: { projectId, normalizedName: normalizeName(change.newName) } },
+        select: { id: true },
+      });
+      if (survivor) return true;
+    }
+  }
+  return false;
+}
+
 /** Applies ONE catalog change against the article's CURRENT state (other members may have edited it). */
 async function applyCatalogChange(
   db: PrismaClient,
   ctx: ApplyContext,
   change: CatalogChangeRequest,
   index: CatalogIndex,
+  all: CatalogChangeRequest[],
 ): Promise<void> {
   if (change.kind === "merge") {
-    const [from, into] = await Promise.all([
-      db.catalogItem.findFirst({ where: { id: change.fromId, projectId: ctx.projectId }, select: { id: true } }),
-      db.catalogItem.findFirst({ where: { id: change.intoId, projectId: ctx.projectId }, select: { id: true } }),
-    ]);
-    // Open decision 5: the duplicate is gone but the survivor exists → an earlier attempt already
-    // merged them; the replay must succeed instead of 404-ing.
-    if (!from && into) return;
+    const from = await articleExists(db, ctx.projectId, change.fromId);
+    // Open decision 5: the duplicate is gone but its survivor is (or was consumed by a later
+    // merge of this card) → an earlier attempt already merged them; the replay must succeed.
+    if (!from && (await consumedByCard(db, ctx.projectId, all, change.fromId))) return;
     await mergeCatalogArticles(db, { projectId: ctx.projectId, fromId: change.fromId, intoId: change.intoId });
     return;
   }
 
   const current = await db.catalogItem.findFirst({ where: { id: change.catalogItemId, projectId: ctx.projectId } });
-  if (!current) throw new ApiError(404, "Artikel nicht gefunden");
+  if (!current) {
+    // Already consumed by this card on an earlier attempt → success; otherwise the real 404.
+    if (await consumedByCard(db, ctx.projectId, all, change.catalogItemId)) return;
+    throw new ApiError(404, "Artikel nicht gefunden");
+  }
 
   if (change.kind === "rename") {
+    // Open decision 4 / spec §4.2: a rename onto a name that another article already carries is a
+    // MERGE, decided HERE and not only when proposing — another member may have created the
+    // target name between proposal and apply. The survivor keeps its own name and defaults.
+    const normalizedName = normalizeName(change.newName);
+    if (normalizedName !== current.normalizedName) {
+      const collision = await db.catalogItem.findUnique({
+        where: { projectId_normalizedName: { projectId: ctx.projectId, normalizedName } },
+        select: { id: true },
+      });
+      if (collision) {
+        await mergeCatalogArticles(db, { projectId: ctx.projectId, fromId: current.id, intoId: collision.id });
+        return;
+      }
+    }
     // updateCatalogArticle writes name AND both defaults, so the current defaults are passed back
     // unchanged — a rename must not wipe them.
     await updateCatalogArticle(db, {
@@ -252,7 +338,9 @@ async function applyCatalog(
   const index = await loadCatalogIndex(db, ctx.projectId);
   // Sequential: a later change may depend on an earlier one (rename, then merge into it). Each
   // change is idempotent, so a retry replays the finished ones and continues at the failed one.
-  for (const change of request.changes) await applyCatalogChange(db, ctx, change, index);
+  for (const change of request.changes) {
+    await applyCatalogChange(db, ctx, change, index, request.changes);
+  }
   return { href: null, linkLabel: null };
 }
 

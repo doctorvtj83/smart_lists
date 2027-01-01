@@ -36,6 +36,37 @@ afterAll(async () => {
 
 const ctx = () => ({ projectId, userId: ownerId });
 
+/**
+ * Simulates the LOSING side of a check-then-create race: the first `findUnique` on the given model
+ * answers null (the row did not exist yet when this request looked) although a concurrent request
+ * has meanwhile committed it, so the following create hits the unique constraint. Every other call
+ * passes through to the real client.
+ */
+function loseFirstLookup(client: PrismaClient, model: "list" | "recipe"): PrismaClient {
+  let lookedUp = false;
+  const bindIfFunction = (target: object, key: string | symbol) => {
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  return new Proxy(client, {
+    get(target, key) {
+      if (key !== model) return bindIfFunction(target, key);
+      return new Proxy(target[model], {
+        get(delegate, method) {
+          if (method !== "findUnique") return bindIfFunction(delegate, method);
+          return async (...args: unknown[]) => {
+            if (!lookedUp) {
+              lookedUp = true;
+              return null;
+            }
+            return (delegate.findUnique as (...a: unknown[]) => unknown)(...args);
+          };
+        },
+      });
+    },
+  });
+}
+
 /** An apply entry with sensible defaults; a fresh item id per call like the server assigns. */
 function entry(over: Partial<ApplyEntry> & { name: string }): ApplyEntry {
   return { itemId: randomUUID(), catalogItemId: null, quantity: null, unit: null, category: null, ...over };
@@ -139,10 +170,38 @@ describe("applyProposal: new_list", () => {
     expect(await db.list.count({ where: { projectId } })).toBe(0);
   });
 
-  it("refuses a proposal with no entries and no recipes", async () => {
-    await expect(applyProposal(db, ctx(), newListRequest([]))).rejects.toMatchObject({
-      status: 400,
-      message: "Nichts zu übernehmen",
+  it("creates an empty list when the card has no entries and no recipes", async () => {
+    // Spec §5.2 does not forbid it (only PROPOSING an empty list is refused, Task 5), and the user
+    // may have switched every line off on purpose: an empty list is a legal, useful result.
+    const request = newListRequest([]);
+    const first = await applyProposal(db, ctx(), request);
+    const second = await applyProposal(db, ctx(), request);
+    if (request.kind !== "new_list") throw new Error("unreachable");
+    expect(first).toEqual({ href: `/lists/${request.listId}`, linkLabel: "Liste öffnen" });
+    expect(second).toEqual(first);
+    expect(await db.list.count({ where: { projectId } })).toBe(1);
+    expect(await db.listItem.count()).toBe(0);
+  });
+
+  it("treats a lost create race as a replay (P2002 on the list id)", async () => {
+    const request = newListRequest([entry({ name: "Milch" })]);
+    if (request.kind !== "new_list") throw new Error("unreachable");
+    // The winning request: same id, same project, already committed.
+    await db.list.create({ data: { id: request.listId, projectId, name: "Wochenende" } });
+    const result = await applyProposal(loseFirstLookup(db, "list"), ctx(), request);
+    expect(result).toEqual({ href: `/lists/${request.listId}`, linkLabel: "Liste öffnen" });
+    expect(await db.list.count({ where: { projectId } })).toBe(1);
+    // The loser did not delete the list it did not create, and its entries landed once.
+    expect(await db.listItem.count({ where: { listId: request.listId } })).toBe(1);
+  });
+
+  it("still refuses when the racing list id belongs to another project", async () => {
+    const request = newListRequest([entry({ name: "Milch" })]);
+    if (request.kind !== "new_list") throw new Error("unreachable");
+    await db.list.create({ data: { id: request.listId, projectId: foreignProjectId, name: "Fremd" } });
+    await expect(applyProposal(loseFirstLookup(db, "list"), ctx(), request)).rejects.toMatchObject({
+      status: 409,
+      message: "Vorschlag passt nicht zu diesem Projekt",
     });
   });
 });
@@ -229,6 +288,17 @@ describe("applyProposal: recipe", () => {
     await expect(applyProposal(db, ctx(), recipeRequest())).rejects.toMatchObject({ status: 409 });
   });
 
+  it("treats a lost create race as a replay (same recipe id already committed)", async () => {
+    const request = recipeRequest();
+    if (request.kind !== "recipe") throw new Error("unreachable");
+    await db.recipe.create({ data: { id: request.recipeId, projectId, name: "Pfannkuchen", normalizedName: "pfannkuchen" } });
+    const result = await applyProposal(loseFirstLookup(db, "recipe"), ctx(), request);
+    expect(result.href).toBe(`/projects/${projectId}/rezepte/${request.recipeId}`);
+    expect(await db.recipe.count({ where: { projectId } })).toBe(1);
+    // The winner's recipe survived (the loser did not compensate-delete it) and now has the lines.
+    expect(await db.recipeItem.count({ where: { recipeId: request.recipeId } })).toBe(2);
+  });
+
   it("refuses a recipe id of another project", async () => {
     const foreign = await db.recipe.create({ data: { projectId: foreignProjectId, name: "X", normalizedName: "x" } });
     await expect(applyProposal(db, ctx(), recipeRequest({ recipeId: foreign.id }))).rejects.toMatchObject({
@@ -276,6 +346,68 @@ describe("applyProposal: catalog", () => {
     expect(updated).toMatchObject({ defaultUnit: "g", defaultCategory: "Kühlregal" });
     expect(await db.catalogItem.findUnique({ where: { id: dup.id } })).toBeNull();
     await expect(applyProposal(db, ctx(), request)).resolves.toEqual(result);
+  });
+
+  it("turns a rename onto an existing name into a merge, also when the collision appeared after the proposal", async () => {
+    const quack = await article("Quack", { defaultCategory: "Kühlregal" });
+    // Another member created „Quark“ between proposal and apply.
+    const quark = await article("Quark");
+    const list = await db.list.create({ data: { projectId, name: "L" } });
+    await db.listItem.create({ data: { listId: list.id, catalogItemId: quack.id, sortIndex: 0 } });
+    const request = catalogRequest([{ kind: "rename", catalogItemId: quack.id, newName: "Quark" }]);
+    await applyProposal(db, ctx(), request);
+    expect(await db.catalogItem.findUnique({ where: { id: quack.id } })).toBeNull();
+    // The entry moved to the survivor, which keeps its name and fills its empty category default.
+    const row = await db.listItem.findFirstOrThrow({ where: { listId: list.id } });
+    expect(row.catalogItemId).toBe(quark.id);
+    expect(await db.catalogItem.findUniqueOrThrow({ where: { id: quark.id } })).toMatchObject({
+      name: "Quark",
+      defaultCategory: "Kühlregal",
+    });
+    // Whole-card retry: Quack is gone, Quark exists → already applied, not 404.
+    await expect(applyProposal(db, ctx(), request)).resolves.toEqual({ href: null, linkLabel: null });
+    expect(await db.catalogItem.count({ where: { projectId } })).toBe(1);
+  });
+
+  it("does not turn a pure case fix of the article's own name into a merge", async () => {
+    const milch = await article("milch");
+    await applyProposal(db, ctx(), catalogRequest([{ kind: "rename", catalogItemId: milch.id, newName: "Milch" }]));
+    expect((await db.catalogItem.findUniqueOrThrow({ where: { id: milch.id } })).name).toBe("Milch");
+  });
+
+  it("retries a whole card whose earlier change targets an article a later merge removed", async () => {
+    const a = await article("Quack");
+    const b = await article("Quark");
+    const request = catalogRequest([
+      { kind: "update_defaults", catalogItemId: a.id, unit: "g" },
+      { kind: "merge", fromId: a.id, intoId: b.id },
+    ]);
+    await applyProposal(db, ctx(), request);
+    await expect(applyProposal(db, ctx(), request)).resolves.toEqual({ href: null, linkLabel: null });
+    expect(await db.catalogItem.count({ where: { projectId } })).toBe(1);
+  });
+
+  it("retries a whole card with chained merges (A into B, B into C)", async () => {
+    const a = await article("Quack");
+    const b = await article("Quark");
+    const c = await article("Quarg");
+    const request = catalogRequest([
+      { kind: "merge", fromId: a.id, intoId: b.id },
+      { kind: "merge", fromId: b.id, intoId: c.id },
+    ]);
+    await applyProposal(db, ctx(), request);
+    expect((await db.catalogItem.findMany({ where: { projectId } })).map((x) => x.id)).toEqual([c.id]);
+    await expect(applyProposal(db, ctx(), request)).resolves.toEqual({ href: null, linkLabel: null });
+  });
+
+  it("does not excuse a missing target that no change of the card explains", async () => {
+    const b = await article("Quark");
+    await expect(
+      applyProposal(db, ctx(), catalogRequest([
+        { kind: "update_defaults", catalogItemId: randomUUID(), unit: "g" },
+        { kind: "merge", fromId: randomUUID(), intoId: b.id },
+      ])),
+    ).rejects.toMatchObject({ status: 404, message: "Artikel nicht gefunden" });
   });
 
   it("clears a default when the change says null", async () => {
