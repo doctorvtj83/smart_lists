@@ -400,6 +400,64 @@ describe("applyProposal: catalog", () => {
     await expect(applyProposal(db, ctx(), request)).resolves.toEqual({ href: null, linkLabel: null });
   });
 
+  it("retries a mixed chain: rename onto an existing article (a merge), then merge of that article", async () => {
+    const a = await article("Quack");
+    const b = await article("Quark");
+    const c = await article("Quarg");
+    const request = catalogRequest([
+      { kind: "rename", catalogItemId: a.id, newName: "Quark" }, // becomes merge(A -> B)
+      { kind: "merge", fromId: b.id, intoId: c.id },
+    ]);
+    await applyProposal(db, ctx(), request);
+    expect((await db.catalogItem.findMany({ where: { projectId } })).map((x) => x.id)).toEqual([c.id]);
+    // Retry: A is gone and „Quark“ vanished with B, yet the card accounts for both.
+    await expect(applyProposal(db, ctx(), request)).resolves.toEqual({ href: null, linkLabel: null });
+  });
+
+  it("refuses a first-time rename of an article of ANOTHER project, even onto an existing name", async () => {
+    await article("Quark");
+    const foreign = await db.catalogItem.create({ data: { projectId: foreignProjectId, name: "Quack", normalizedName: "quack" } });
+    await expect(
+      applyProposal(db, ctx(), catalogRequest([{ kind: "rename", catalogItemId: foreign.id, newName: "Quark" }])),
+    ).rejects.toMatchObject({ status: 404, message: "Artikel nicht gefunden" });
+    expect(await db.catalogItem.findUnique({ where: { id: foreign.id } })).not.toBeNull();
+  });
+
+  it("refuses a first-time merge of an article of ANOTHER project", async () => {
+    const b = await article("Quark");
+    const foreign = await db.catalogItem.create({ data: { projectId: foreignProjectId, name: "Quack", normalizedName: "quack" } });
+    await expect(
+      applyProposal(db, ctx(), catalogRequest([{ kind: "merge", fromId: foreign.id, intoId: b.id }])),
+    ).rejects.toMatchObject({ status: 404, message: "Artikel nicht gefunden" });
+  });
+
+  it("refuses a first-time rename of a missing article onto a name that does not exist, next to a merge of live articles", async () => {
+    const b = await article("Quark");
+    const x = await article("Quack");
+    // Nothing of the card has happened yet: X still exists, so no later step can explain a missing
+    // rename source or a missing „Zzz“.
+    await expect(
+      applyProposal(db, ctx(), catalogRequest([
+        { kind: "rename", catalogItemId: randomUUID(), newName: "Zzz" },
+        { kind: "merge", fromId: x.id, intoId: b.id },
+      ])),
+    ).rejects.toMatchObject({ status: 404, message: "Artikel nicht gefunden" });
+    // Stopped at the first error: the later merge did not run.
+    expect(await db.catalogItem.findUnique({ where: { id: x.id } })).not.toBeNull();
+  });
+
+  // RULING (mirrors the comment in apply.ts): a merge leaves no tombstone, so a replay and a
+  // first-time request with a never-existing id look identical. Accepting the replay is owner
+  // decision 5; the outcome is harmless because nothing is written and the destination exists.
+  it("accepts (documented ruling) a rename of a never-existing id onto an existing name as already applied", async () => {
+    const quark = await article("Quark");
+    await expect(
+      applyProposal(db, ctx(), catalogRequest([{ kind: "rename", catalogItemId: randomUUID(), newName: "Quark" }])),
+    ).resolves.toEqual({ href: null, linkLabel: null });
+    expect(await db.catalogItem.count({ where: { projectId } })).toBe(1);
+    expect((await db.catalogItem.findUniqueOrThrow({ where: { id: quark.id } })).name).toBe("Quark");
+  });
+
   it("does not excuse a missing target that no change of the card explains", async () => {
     const b = await article("Quark");
     await expect(

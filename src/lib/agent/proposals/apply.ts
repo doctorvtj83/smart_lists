@@ -231,37 +231,67 @@ async function articleExists(db: PrismaClient, projectId: string, id: string): P
 }
 
 /**
- * Is `id` missing BECAUSE an earlier attempt of THIS card already consumed it?
- *
- * Why: a card is retried as a whole (double tap, dropped connection), and later changes of the same
- * card can delete the target of earlier ones: `update_defaults(A)` then `merge(A → B)`, or a chain
- * `merge(A → B)`, `merge(B → C)`. On the retry A (and B) are gone, and „Artikel nicht gefunden“
- * would make a card that DID succeed look broken forever. So a missing id counts as done only when
- * the card itself explains it: some change of the card merges it into a survivor that exists (or
- * that is itself explained, recursively), or renames it onto the name of an article that exists
- * (a rename onto an existing name is a merge, see applyCatalogChange). An id that nothing in the
- * card explains — a made-up or foreign one — stays a 404. `seen` guards against cyclic cards.
+ * Is `id` absent from this project AND from the whole database? Only then can it be an article an
+ * earlier attempt of this card deleted. An id that EXISTS in another project is a foreign id (a
+ * tampered or confused body), never a replay: a merged-away article is gone everywhere.
  */
-async function consumedByCard(
+async function isGoneEverywhere(db: PrismaClient, _projectId: string, id: string): Promise<boolean> {
+  // Unscoped on purpose (the one place that is): a row under this id in ANY project means the id is
+  // not „deleted by my earlier attempt“. The result is only used to REFUSE, never to reveal.
+  return (await db.catalogItem.findUnique({ where: { id }, select: { id: true } })) === null;
+}
+
+/**
+ * RULING — when may a MISSING article count as „already applied“ on a whole-card retry?
+ *
+ * The guarantee (spec §5.2): a double tap or a retry after a dropped connection changes nothing and
+ * does not turn a card that DID succeed into an error. A merge leaves no tombstone, so the state
+ * alone cannot tell „merged away by my own earlier attempt“ from „never existed“. The rule below
+ * therefore accepts a missing id only when the CARD demonstrably accounts for it:
+ *
+ *  1. the id is gone everywhere (an id that lives in another project is a foreign id → 404), and
+ *  2. a step at position `from` or later REMOVES it — `merge(id → T)` or `rename(id → name)`,
+ *     where a rename onto an existing name IS a merge (open decision 4) and is analysed as one —
+ *     and that step's destination is accounted for:
+ *       - merge:  T exists, or T is itself removed by a LATER step (chains: A→B, B→C);
+ *       - rename: an article with that name exists, or — because the destination article may have
+ *         vanished with a later merge of this card („Quark“ was B, and B was merged into C) —
+ *         some LATER merge step removes an article that is gone everywhere and is accounted for.
+ *
+ * Steps only ever look FORWARD (strictly increasing position), so the analysis terminates and a
+ * cyclic card cannot loop.
+ *
+ * KNOWN LIMIT, accepted on purpose: a never-existing id whose destination exists (or, for a rename,
+ * whose destination name is „explained“ by a later merge of a missing article) looks exactly like a
+ * finished replay. It is accepted (owner decision 5), because nothing is written and the user's
+ * intent („this name exists, this duplicate is gone“) already holds. Everything else — foreign ids,
+ * unexplained ids, a destination that does not exist and is not consumed by the card — stays a 404.
+ */
+async function isAccountedFor(
   db: PrismaClient,
   projectId: string,
   changes: CatalogChangeRequest[],
   id: string,
-  seen: Set<string> = new Set(),
+  from: number,
 ): Promise<boolean> {
-  if (seen.has(id)) return false;
-  seen.add(id);
-  for (const change of changes) {
-    if (change.kind === "merge" && change.fromId === id) {
-      if (await articleExists(db, projectId, change.intoId)) return true;
-      if (await consumedByCard(db, projectId, changes, change.intoId, seen)) return true;
+  if (!(await isGoneEverywhere(db, projectId, id))) return false;
+  for (let j = from; j < changes.length; j += 1) {
+    const step = changes[j];
+    if (step.kind === "merge" && step.fromId === id) {
+      if (await articleExists(db, projectId, step.intoId)) return true;
+      if (await isAccountedFor(db, projectId, changes, step.intoId, j + 1)) return true;
     }
-    if (change.kind === "rename" && change.catalogItemId === id) {
-      const survivor = await db.catalogItem.findUnique({
-        where: { projectId_normalizedName: { projectId, normalizedName: normalizeName(change.newName) } },
+    if (step.kind === "rename" && step.catalogItemId === id) {
+      const destination = await db.catalogItem.findUnique({
+        where: { projectId_normalizedName: { projectId, normalizedName: normalizeName(step.newName) } },
         select: { id: true },
       });
-      if (survivor) return true;
+      if (destination) return true;
+      // The destination may have been merged away by a later step of this card.
+      for (let k = j + 1; k < changes.length; k += 1) {
+        const later = changes[k];
+        if (later.kind === "merge" && (await isAccountedFor(db, projectId, changes, later.fromId, k))) return true;
+      }
     }
   }
   return false;
@@ -274,12 +304,14 @@ async function applyCatalogChange(
   change: CatalogChangeRequest,
   index: CatalogIndex,
   all: CatalogChangeRequest[],
+  position: number,
 ): Promise<void> {
   if (change.kind === "merge") {
     const from = await articleExists(db, ctx.projectId, change.fromId);
     // Open decision 5: the duplicate is gone but its survivor is (or was consumed by a later
     // merge of this card) → an earlier attempt already merged them; the replay must succeed.
-    if (!from && (await consumedByCard(db, ctx.projectId, all, change.fromId))) return;
+    // A foreign id is NOT a replay (see isAccountedFor) and falls through to the 404.
+    if (!from && (await isAccountedFor(db, ctx.projectId, all, change.fromId, position))) return;
     await mergeCatalogArticles(db, { projectId: ctx.projectId, fromId: change.fromId, intoId: change.intoId });
     return;
   }
@@ -287,7 +319,7 @@ async function applyCatalogChange(
   const current = await db.catalogItem.findFirst({ where: { id: change.catalogItemId, projectId: ctx.projectId } });
   if (!current) {
     // Already consumed by this card on an earlier attempt → success; otherwise the real 404.
-    if (await consumedByCard(db, ctx.projectId, all, change.catalogItemId)) return;
+    if (await isAccountedFor(db, ctx.projectId, all, change.catalogItemId, position)) return;
     throw new ApiError(404, "Artikel nicht gefunden");
   }
 
@@ -338,8 +370,8 @@ async function applyCatalog(
   const index = await loadCatalogIndex(db, ctx.projectId);
   // Sequential: a later change may depend on an earlier one (rename, then merge into it). Each
   // change is idempotent, so a retry replays the finished ones and continues at the failed one.
-  for (const change of request.changes) {
-    await applyCatalogChange(db, ctx, change, index, request.changes);
+  for (const [position, change] of request.changes.entries()) {
+    await applyCatalogChange(db, ctx, change, index, request.changes, position);
   }
   return { href: null, linkLabel: null };
 }
