@@ -26,7 +26,10 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
-/** parseArgs + run, the way the dispatcher does it. */
+/**
+ * parseArgs + run, the way the dispatcher does it (validate untrusted args, then execute), so the
+ * tests exercise the same two-step path the loop uses.
+ */
 const call = <A, R>(tool: { parseArgs(r: unknown): A; run(c: ToolContext, a: A): Promise<R> }, raw: unknown) =>
   tool.run(ctx, tool.parseArgs(raw));
 
@@ -51,6 +54,10 @@ describe("propose_new_list", () => {
     ["a string instead of an array", { name: "X", entries: "Milch" }],
     ["a string quantity", { name: "X", entries: [{ name: "Milch", quantity: "2" }] }],
     ["a negative quantity", { name: "X", entries: [{ name: "Milch", quantity: -1 }] }],
+    // Finite inputs that overflow to Infinity inside round3 (it scales by 1000 first): they would
+    // pass a finiteness check done BEFORE rounding and later serialise to null in JSON.
+    ["a huge quantity (1e308)", { name: "X", entries: [{ name: "Milch", quantity: 1e308 }] }],
+    ["Number.MAX_VALUE", { name: "X", entries: [{ name: "Milch", quantity: Number.MAX_VALUE }] }],
     ["51 entries", { name: "X", entries: Array.from({ length: 51 }, (_, i) => ({ name: `a${i}` })) }],
     ["no entries and no recipes", { name: "X", entries: [] }],
   ])("rejects %s", (_label, raw) => {

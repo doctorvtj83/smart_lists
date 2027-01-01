@@ -36,6 +36,7 @@ describe("osaDistance", () => {
 });
 
 describe("bestSimilar", () => {
+  /** A catalog-like candidate: display name plus its lowercase identity key. */
   const c = (name: string) => ({ name, normalizedName: name.toLowerCase() });
   it("returns the closest similar candidate", () => {
     expect(bestSimilar("quack", [c("Quader"), c("Quark")])?.name).toBe("Quark");

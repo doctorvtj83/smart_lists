@@ -18,6 +18,10 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
+/**
+ * Creates a catalog article straight on Prisma (normalizedName = lowercase name), so a failure
+ * points at resolution and not at the catalog write path. Defaults to the test project.
+ */
 async function article(name: string, o: { projectId?: string; unit?: string; category?: string } = {}) {
   return db.catalogItem.create({
     data: {
@@ -30,6 +34,7 @@ async function article(name: string, o: { projectId?: string; unit?: string; cat
   });
 }
 
+/** Builds a LineInput with „nothing given" defaults, so each test states only what it cares about. */
 const input = (name: string, extra: Partial<LineInput> = {}): LineInput => ({
   name,
   quantity: null,

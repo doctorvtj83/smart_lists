@@ -58,6 +58,11 @@ export interface LineInput {
 /**
  * Normalises a raw unit: base vocabulary first („Gramm" → „g"), then the project's own units
  * matched case-insensitively („becher" → „Becher"), else the trimmed text as typed. Empty → null.
+ *
+ * Why: the model writes „Gramm" or „becher", but stored units must match the vocabulary the rest
+ * of the app uses (merge buckets key on the unit, D1), otherwise the same amount would land in a
+ * different row than a hand-typed one. Unknown units are kept, not dropped: losing information the
+ * user asked for would be worse than a new vocabulary entry.
  */
 export function resolveUnit(raw: string | null, index: CatalogIndex): string | null {
   const trimmed = raw?.trim();

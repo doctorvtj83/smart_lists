@@ -13,7 +13,13 @@ import { ToolArgumentError } from "./types";
  * Every failure is a ToolArgumentError: the model reads the message and corrects itself.
  */
 
-/** An optional string of bounded length; absent/null → null, empty after trim → null. */
+/**
+ * An optional string of bounded length; absent/null → null, empty after trim → null.
+ *
+ * Why: unit and category are free text from the model. An empty string must mean „not given" so it
+ * inherits the catalog default instead of storing a blank, and the length cap keeps a runaway
+ * value from reaching the database columns.
+ */
 function optionalText(obj: Record<string, unknown>, key: string, where: string): string | null {
   const value = obj[key];
   if (value === undefined || value === null) return null;
@@ -60,8 +66,12 @@ export function parseLineInputs(
         throw new ToolArgumentError(`${where}.quantity must be a number greater than 0`);
       }
       quantity = round3(line.quantity);
-      // Rounding can collapse a tiny value to 0, which the database would refuse.
-      if (quantity <= 0) throw new ToolArgumentError(`${where}.quantity must be a number greater than 0`);
+      // Re-check AFTER rounding: round3 scales by 1000 first, so a finite 1e308 becomes Infinity
+      // there (JSON would later turn it into null). Rounding can also collapse a tiny value to 0,
+      // which the database refuses.
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        throw new ToolArgumentError(`${where}.quantity must be a number greater than 0`);
+      }
     }
     return {
       name,
@@ -72,7 +82,12 @@ export function parseLineInputs(
   });
 }
 
-/** `replacesProposalId`: a uuid naming the card this one supersedes, or absent (plan decision 1). */
+/**
+ * `replacesProposalId`: a uuid naming the card this one supersedes, or absent (plan decision 1).
+ *
+ * Why it is validated as a uuid: the client later looks the id up among its own cards; an
+ * arbitrary string from the model has no business in that lookup or in the stored history.
+ */
 export function optionalReplaces(obj: Record<string, unknown>): string | null {
   const value = obj.replacesProposalId;
   if (value === undefined || value === null) return null;
