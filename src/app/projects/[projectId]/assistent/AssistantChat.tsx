@@ -15,6 +15,7 @@ import {
   type DisplayMessage,
   type StoredConversation,
 } from "@/lib/agent/history/deviceStore";
+import { MAX_CARD_EVENTS } from "@/lib/agent/config";
 import type { ChatMessage } from "@/lib/agent/llm/types";
 import {
   applyReplacements,
@@ -189,7 +190,9 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
     persist(key, { display, history, pending: { text: trimmed } });
     latest.current = { display, history, pending: { text: trimmed } };
     // Card outcomes the model has not heard about yet travel with this message (plan decision 2).
-    const events = unreportedEvents(allCards(display));
+    // Capped at MAX_CARD_EVENTS, oldest first: the server rejects a longer list with 400, so an
+    // uncapped backlog (21+ outcomes) would make EVERY send fail. The rest goes out on later turns.
+    const events = unreportedEvents(allCards(display)).slice(0, MAX_CARD_EVENTS);
     setPendingText(trimmed);
     setFailure(null);
     setDraft("");
