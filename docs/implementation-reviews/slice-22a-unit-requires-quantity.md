@@ -138,3 +138,48 @@ What comes next:
   Slice 24's agent apply. It must wait until this slice runs in production, because a CHECK that
   lands before the code would reject the old code's bare adds. After Part B, a Vercel rollback past
   this slice needs the constraints dropped first.
+
+## Addendum — Part B: the CHECK constraints (phase 2)
+
+**What was achieved.** The rule now also lives in the database. Migration
+`20270101100000_unit_requires_quantity_check` sweeps once more, then adds
+`list_items_unit_requires_quantity` and `recipe_items_unit_requires_quantity`, both
+`CHECK ("unit" IS NULL OR "quantity" IS NOT NULL)`. Any writer that stores a unit without a quantity
+now fails with SQLSTATE `23514` (check_violation), whether it's raw SQL, a future agent write
+(Slice 24) or a forgotten code path, including an `UPDATE` that clears the quantity but not the unit.
+It was opened only after Part A was Ready in production and the Slice 23 worktree had rebased onto
+it, because pre-22a code stores units on bare adds and would break against the constraint.
+
+**Steps taken.**
+- Wrote the phase 2 SQL verbatim from spec §6, with phase 1's `now() AT TIME ZONE 'UTC'`.
+- Changed the comments on both `unit` columns in `schema.prisma` to name the constraints.
+  Prisma does not model CHECK constraints, so those comments are their only trace in the schema.
+- Tests (`src/test/migrations/unit-requires-quantity-check.test.ts`): raw inserts of a quantity-less
+  row with a unit are rejected with `23514` in both tables; valid rows are accepted; an `UPDATE`
+  that clears only the quantity is rejected; and the production path works: with the constraints
+  dropped and violating rows seeded, the real phase 2 file sweeps them and then adds the constraints.
+- The phase 1 test seeds exactly the rows the constraint now rejects. It therefore drops the
+  constraints before each test (the state production was in between the phases) and restores them
+  afterwards by running the real phase 2 file. The SQL reader moved into a shared helper,
+  `src/test/migrations/migrationSql.ts`.
+- Applied to dev with `prisma migrate dev`; 0 rows needed sweeping.
+- **Spec §9 open point, verified:** a `prisma migrate dev --create-only --name drift_probe` after
+  the constraint landed produced an empty migration, with no `DROP CONSTRAINT`. Prisma's drift
+  detection leaves hand-written CHECKs alone. The probe folder was deleted.
+
+**Most important lines.**
+```sql
+ALTER TABLE "list_items"   ADD CONSTRAINT "list_items_unit_requires_quantity"   CHECK ("unit" IS NULL OR "quantity" IS NOT NULL);
+```
+`unitForQuantity` keeps the app's own writes valid; this line holds every other writer to the same
+rule. The constraint is validated inline (not `NOT VALID` + `VALIDATE`) because both tables are
+small and were swept by the statements just before it.
+
+**Rollback note (spec §6).** A Vercel rollback to a deployment older than Slice 22a would run code
+that inherits units on bare adds, and every such add would fail. Before rolling back that far, drop
+both constraints:
+```sql
+ALTER TABLE "list_items"   DROP CONSTRAINT "list_items_unit_requires_quantity";
+ALTER TABLE "recipe_items" DROP CONSTRAINT "recipe_items_unit_requires_quantity";
+```
+A Vercel rollback never undoes a migration by itself.
