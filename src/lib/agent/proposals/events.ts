@@ -2,7 +2,7 @@ import { ApiError } from "@/lib/http/errors";
 import { isUuid } from "@/lib/validate";
 import { MAX_CARD_EVENTS, MAX_CARD_EVENT_TITLE_CHARS } from "../config";
 import { INVALID_HISTORY_MESSAGE } from "../history/validate";
-import type { CardEvent } from "./types";
+import type { CardEvent, CardEventOutcome } from "./types";
 
 /**
  * Card events: what the user did with earlier proposal cards (plan decision 2).
@@ -22,11 +22,28 @@ function parseOne(item: unknown): CardEvent {
   if (typeof item !== "object" || item === null || Array.isArray(item)) {
     throw new ApiError(400, INVALID_HISTORY_MESSAGE);
   }
-  const { proposalId, status, title } = item as Record<string, unknown>;
+  const { proposalId, status, title, outcome } = item as Record<string, unknown>;
   if (typeof proposalId !== "string" || !isUuid(proposalId)) throw new ApiError(400, INVALID_HISTORY_MESSAGE);
   if (status !== "applied" && status !== "discarded") throw new ApiError(400, INVALID_HISTORY_MESSAGE);
   if (typeof title !== "string") throw new ApiError(400, INVALID_HISTORY_MESSAGE);
-  return { proposalId, status, title: sanitizeTitle(title) };
+  const event: CardEvent = { proposalId, status, title: sanitizeTitle(title) };
+  // Optional and lenient: old clients omit it, and a malformed one is dropped rather than failing
+  // the whole turn (the note is then just the older, shorter form).
+  const parsed = status === "applied" ? parseOutcome(outcome) : null;
+  if (parsed) event.outcome = parsed;
+  return event;
+}
+
+/** Reads the optional `outcome` of an applied card; null when absent or not well-formed. */
+function parseOutcome(raw: unknown): CardEventOutcome | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const { phrase, name, id } = raw as Record<string, unknown>;
+  if (typeof phrase !== "string" || typeof name !== "string" || typeof id !== "string" || !isUuid(id)) return null;
+  // Same sanitising as the title: all three land inside the bracketed note the model reads.
+  const cleanName = sanitizeTitle(name);
+  const cleanPhrase = sanitizeTitle(phrase);
+  if (!cleanName || !cleanPhrase) return null;
+  return { phrase: cleanPhrase, name: cleanName, id };
 }
 
 /**
@@ -60,12 +77,15 @@ export function parseCardEvents(body: unknown): CardEvent[] {
 
 /**
  * Renders the events as the note prepended to the user message, or null when there are none.
- * Format: `[Karten: „{title}" ({proposalId}) übernommen; „{title}" ({proposalId}) verworfen]`.
+ * Format: `[Karten: „{title}" ({proposalId}) übernommen als Liste „{name}" ({listId}); „{title}" ({proposalId}) verworfen]`
+ * (the „als Liste …“ part only when the applied card's outcome is known).
  */
 export function formatCardEventsNote(events: CardEvent[]): string | null {
   if (events.length === 0) return null;
-  const parts = events.map(
-    (event) => `„${event.title}" (${event.proposalId}) ${event.status === "applied" ? "übernommen" : "verworfen"}`,
-  );
+  const parts = events.map((event) => {
+    const head = `„${event.title}" (${event.proposalId}) ${event.status === "applied" ? "übernommen" : "verworfen"}`;
+    // The historical title stays; the persisted outcome is appended as the authoritative part.
+    return event.outcome ? `${head} ${event.outcome.phrase} „${event.outcome.name}" (${event.outcome.id})` : head;
+  });
   return `[Karten: ${parts.join("; ")}]`;
 }

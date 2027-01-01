@@ -161,7 +161,47 @@ describe("unreportedEvents / markReported", () => {
   });
 });
 
+describe("unreportedEvents — authoritative outcome of an applied card", () => {
+  const result = { href: "/lists/l1", linkLabel: "Liste öffnen", name: "Rewe 02.01.", entityId: "l1" };
+
+  it("adds the persisted name and id of a renamed new list", () => {
+    const [event] = unreportedEvents([card({ ...newList, name: "Käse & Pizza" }, { status: "applied", name: "Rewe 02.01.", result })]);
+    // The historical title stays; the outcome is appended.
+    expect(event.title).toBe("Neue Liste „Käse & Pizza“");
+    expect(event.outcome).toEqual({ phrase: "als Liste", name: "Rewe 02.01.", id: "l1" });
+  });
+  it("uses „in Liste“ for add_entries and the project's label for recipes", () => {
+    const add: Proposal = { id: "p4", replaces: null, kind: "add_entries", listId: "l", listName: "X", lines: [] };
+    const recipe: Proposal = { id: "p3", replaces: null, kind: "recipe", recipeId: "r", name: "n", label: "Set", nameTaken: false, lines: [] };
+    const out = unreportedEvents([
+      card(add, { status: "applied", result: { ...result, name: "X", entityId: "l" } }),
+      card(recipe, { status: "applied", result: { ...result, name: "Pasta", entityId: "r" } }),
+    ]);
+    expect(out[0].outcome).toEqual({ phrase: "in Liste", name: "X", id: "l" });
+    expect(out[1].outcome).toEqual({ phrase: "als Set", name: "Pasta", id: "r" });
+  });
+  it("omits the outcome for old results without name/id, discarded and catalog cards", () => {
+    const events = unreportedEvents([
+      card(newList, { status: "applied", result: { href: "/lists/l1", linkLabel: "Liste öffnen" } }),
+      card({ ...newList, id: "p7" }, { status: "discarded", result }),
+      card(catalog, { status: "applied", result: { href: null, linkLabel: null } }),
+    ]);
+    for (const e of events) expect(e).not.toHaveProperty("outcome");
+  });
+});
+
 describe("sanitizeCards", () => {
+  it("keeps name/entityId of a stored result and tolerates their absence", () => {
+    const withIds = card(newList, { status: "applied", result: { href: "/lists/l1", linkLabel: "Liste öffnen", name: "Rewe", entityId: "l1" } });
+    const old = card({ ...newList, id: "p8" }, { status: "applied", result: { href: "/lists/l1", linkLabel: "Liste öffnen" } });
+    const out = sanitizeCards(JSON.parse(JSON.stringify([withIds, old])));
+    expect(out?.[0].state.result).toEqual({ href: "/lists/l1", linkLabel: "Liste öffnen", name: "Rewe", entityId: "l1" });
+    expect(out?.[1].state.result).toEqual({ href: "/lists/l1", linkLabel: "Liste öffnen" });
+  });
+  it("drops a non-string name/entityId instead of crashing", () => {
+    const bad = { proposal: newList, state: { ...initialCardState(newList), status: "applied", result: { href: null, linkLabel: null, name: 5, entityId: {} } } };
+    expect(sanitizeCards([bad])?.[0].state.result).toEqual({ href: null, linkLabel: null });
+  });
   it("keeps a valid card and turns applying back into open", () => {
     const raw = JSON.parse(JSON.stringify([card(newList, { status: "applying" })]));
     const out = sanitizeCards(raw);
