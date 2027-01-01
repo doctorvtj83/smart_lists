@@ -8,7 +8,9 @@ import {
   TURN_DEADLINE_MS,
 } from "./config";
 import { applyMarkers, formatMarker, trimHistory } from "./history/shape";
+import type { TurnImage } from "./history/validate";
 import type { ChatMessage, Llm, ToolCall } from "./llm/types";
+import { photoUserContent, stripPhotoParts } from "./photo/turnPhoto";
 import type { Proposal } from "./proposals/types";
 import { SYSTEM_PROMPT } from "./prompt";
 import { runToolCall, toolDefinitions, type ToolOutcome } from "./tools/registry";
@@ -51,10 +53,16 @@ export function emptyTurnUsage(): TurnUsage {
  *
  * The optional `note` (the card-event note, see proposals/events.ts) goes in front of the typed
  * text, separated by a blank line, so the model reads what happened to earlier cards before the new
- * request. Slice 25 extends this helper with the image part.
+ * request. With an `image` (Slice 25) the content becomes a part array: the combined text (the note
+ * stays in the TEXT part) and the image. That array form lives only in this turn's `messages`;
+ * stripPhotoParts replaces it by a marker before the history is returned.
  */
-export function buildUserMessage(text: string, note: string | null): ChatMessage {
-  return { role: "user", content: note ? `${note}\n\n${text}` : text };
+export function buildUserMessage(text: string, note: string | null, image?: TurnImage): ChatMessage {
+  // `text ? … : note` matters only for a photo-only message with a card-event note: it must not end
+  // in a blank line. Without an image `text` is never empty (parseTurnRequest), so this is
+  // byte-identical to the old behaviour.
+  const combined = note ? (text ? `${note}\n\n${text}` : note) : text;
+  return { role: "user", content: image ? photoUserContent(combined, image) : combined };
 }
 
 /**
@@ -121,6 +129,8 @@ export async function runTurn(input: {
   text: string;
   /** Card-event note for the user message (null/absent: none). */
   note?: string | null;
+  /** The turn's photo (Slice 25); sent on every round of THIS turn only. */
+  image?: TurnImage;
   runTool?: (ctx: ToolContext, call: ToolCall) => Promise<ToolOutcome>;
   clock?: () => number;
   /** Caller-owned accumulator: updated in place so partial usage survives thrown errors. */
@@ -133,7 +143,7 @@ export async function runTurn(input: {
   const startedAt = clock();
   // Append-only: the history from the device goes first, unchanged, so the request prefix matches
   // the previous turn's and the provider can serve it from its cache (spec §6.2).
-  const messages: ChatMessage[] = [...input.history, buildUserMessage(text, input.note ?? null)];
+  const messages: ChatMessage[] = [...input.history, buildUserMessage(text, input.note ?? null, input.image)];
   // Computed once per turn: the definitions are identical for every round anyway.
   const tools = toolDefinitions(ctx);
   // Marker text per tool-call id, collected along the way and applied after the turn.
@@ -209,10 +219,12 @@ export async function runTurn(input: {
   // passes parseTurnRequest on the next turn.
   messages.push({ role: "assistant", content: finalReply });
 
-  // Shape AFTER the turn: markers first (they shrink this turn's large results), then trimming by the
-  // measured size of the last call.
+  // Shape AFTER the turn: the photo becomes its text marker FIRST (stripPhotoParts), so both the
+  // marker pass and trimHistory's byte measure see the string-only history and the returned history
+  // never carries an image (Slice 25). Then markers (they shrink this turn's large results), then
+  // trimming by the measured size of the last call.
   const history = trimHistory(
-    applyMarkers(messages, markers, TOOL_RESULT_MARKER_THRESHOLD),
+    applyMarkers(stripPhotoParts(messages), markers, TOOL_RESULT_MARKER_THRESHOLD),
     usage.lastPromptTokens,
     { tokenBudget: HISTORY_TOKEN_BUDGET, maxMessages: HISTORY_TRIM_MESSAGES, maxBytes: HISTORY_TRIM_BYTES },
   );

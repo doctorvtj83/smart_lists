@@ -43,7 +43,7 @@ export async function handleAgentTurn(
   } catch {
     throw new ApiError(400, "Ungültige Anfrage");
   }
-  const { history, text } = parseTurnRequest(body);
+  const { history, text, image } = parseTurnRequest(body);
   // Card outcomes the device reports (validate.ts stays untouched; same 400 for malformed input).
   const cardEvents = parseCardEvents(body);
 
@@ -67,6 +67,8 @@ export async function handleAgentTurn(
       history,
       text,
       note: formatCardEventsNote(cardEvents),
+      // The photo (Slice 25) goes to the model for this turn only; the log lines carry counts, never content.
+      image,
       usage,
     });
     logTurnUsage(
