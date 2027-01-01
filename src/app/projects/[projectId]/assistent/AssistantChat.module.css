@@ -42,6 +42,24 @@
   box-shadow: var(--shadow-card);
 }
 
+/* An assistant bubble plus its proposal cards, stacked (Slice 24). Same left alignment and width
+   as a bubble so the cards fit inside the assistant's column. */
+.assistantGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  max-width: 85%;
+}
+
+.assistantGroup > .assistant {
+  max-width: 100%;
+}
+
+.assistantGroup > :not(.assistant) {
+  align-self: stretch;
+}
+
 .thinking {
   align-self: flex-start;
   margin: 0;

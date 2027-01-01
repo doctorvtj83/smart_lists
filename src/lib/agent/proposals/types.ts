@@ -94,6 +94,13 @@ export type ApplyRequest =
 export interface ApplyResult {
   href: string | null;
   linkLabel: string | null;
+  /**
+   * The name the entity was PERSISTED under (the user may have renamed the card before applying).
+   * Absent for catalog cards and for results stored by older builds (device store stays v1).
+   */
+  name?: string;
+  /** The stable id of the created/extended list or recipe; same absence rules as `name`. */
+  entityId?: string;
 }
 
 /** A card outcome reported back to the model with the next user message (plan decision 2). */
@@ -101,4 +108,18 @@ export interface CardEvent {
   proposalId: string;
   status: "applied" | "discarded";
   title: string;
+  /**
+   * The authoritative outcome of an APPLIED card (optional: absent for discarded cards, catalog
+   * cards and results from older builds). `title` keeps the historical proposal text; this says
+   * what actually exists now, e.g. { phrase: "als Liste", name: "Rewe 02.01.", id: <list id> }.
+   */
+  outcome?: CardEventOutcome;
+}
+
+/** Where an applied card ended up: a German connecting phrase, the persisted name and the id. */
+export interface CardEventOutcome {
+  /** „als Liste“ / „in Liste“ / „als Rezept“ — read between „übernommen“ and the name. */
+  phrase: string;
+  name: string;
+  id: string;
 }

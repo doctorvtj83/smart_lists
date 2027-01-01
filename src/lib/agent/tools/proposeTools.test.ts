@@ -2,8 +2,11 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "@/test/reset-db";
 import { proposeAddEntriesTool } from "./proposeAddEntries";
+import { proposeCatalogChangesTool } from "./proposeCatalogChanges";
 import { proposeNewListTool } from "./proposeNewList";
 import { proposeRecipeTool } from "./proposeRecipe";
+import { randomUUID } from "node:crypto";
+import { MAX_CATALOG_CHANGES_PER_CARD, MAX_PROPOSAL_LINES, MAX_PROPOSAL_RECIPES } from "../config";
 import { ToolArgumentError, type ToolContext } from "./types";
 
 const db = new PrismaClient();
@@ -58,10 +61,31 @@ describe("propose_new_list", () => {
     // pass a finiteness check done BEFORE rounding and later serialise to null in JSON.
     ["a huge quantity (1e308)", { name: "X", entries: [{ name: "Milch", quantity: 1e308 }] }],
     ["Number.MAX_VALUE", { name: "X", entries: [{ name: "Milch", quantity: Number.MAX_VALUE }] }],
-    ["51 entries", { name: "X", entries: Array.from({ length: 51 }, (_, i) => ({ name: `a${i}` })) }],
-    ["no entries and no recipes", { name: "X", entries: [] }],
+        ["no entries and no recipes", { name: "X", entries: [] }],
   ])("rejects %s", (_label, raw) => {
     expect(() => proposeNewListTool.parseArgs(raw)).toThrow(ToolArgumentError);
+  });
+
+  it("accepts exactly MAX_PROPOSAL_LINES entries and rejects one more with an actionable German error", () => {
+    const entries = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `a${i}` }));
+    expect(MAX_PROPOSAL_LINES).toBe(100);
+    expect(proposeNewListTool.parseArgs({ name: "X", entries: entries(100) }).entries).toHaveLength(100);
+    let error: unknown;
+    try {
+      proposeNewListTool.parseArgs({ name: "X", entries: entries(101) });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ToolArgumentError);
+    expect((error as Error).message).toMatch(/höchstens 100 Einträge/);
+    expect((error as Error).message).toMatch(/Folgekarte/);
+    expect((error as Error).message).toMatch(/stillschweigend/);
+  });
+
+  it("caps recipes at MAX_PROPOSAL_RECIPES (same limit as the apply parser)", () => {
+    const recipes = (n: number) => Array.from({ length: n }, () => ({ recipeId: randomUUID(), count: 1 }));
+    expect(proposeNewListTool.parseArgs({ name: "X", entries: [], recipes: recipes(MAX_PROPOSAL_RECIPES) }).recipes).toHaveLength(50);
+    expect(() => proposeNewListTool.parseArgs({ name: "X", entries: [], recipes: recipes(MAX_PROPOSAL_RECIPES + 1) })).toThrow(ToolArgumentError);
   });
 
   it("rejects recipes while recipes are off", async () => {
@@ -136,5 +160,112 @@ describe("forModel", () => {
     const text = JSON.stringify(forModel);
     expect(text).not.toContain("anna@example.com");
     expect(text).not.toContain("Anna Beispiel");
+  });
+});
+
+describe("propose_catalog_changes", () => {
+  /** Creates a catalog article (normalizedName derived like the app does). */
+  async function article(name: string, extra: Record<string, unknown> = {}, projectId = ctx.projectId) {
+    const { normalizeName } = await import("@/lib/catalog/normalize");
+    return db.catalogItem.create({ data: { projectId, name, normalizedName: normalizeName(name), ...extra } });
+  }
+
+  it("proposes a rename with the lists and recipes that use the article", async () => {
+    const joghurd = await article("Joghurd");
+    const listA = await db.list.create({ data: { projectId: ctx.projectId, name: "A" } });
+    const listB = await db.list.create({ data: { projectId: ctx.projectId, name: "B" } });
+    for (const list of [listA, listB]) {
+      await db.listItem.create({ data: { listId: list.id, catalogItemId: joghurd.id, sortIndex: 0 } });
+    }
+    const recipe = await db.recipe.create({ data: { projectId: ctx.projectId, name: "Müsli", normalizedName: "müsli" } });
+    await db.recipeItem.create({ data: { recipeId: recipe.id, catalogItemId: joghurd.id, sortIndex: 0 } });
+
+    const { proposal } = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "rename", catalogItemId: joghurd.id, newName: "Joghurt" }],
+    });
+    expect(proposal.kind).toBe("catalog");
+    if (proposal.kind !== "catalog") return;
+    expect(proposal.changes[0]).toMatchObject({ kind: "rename", fromName: "Joghurd", newName: "Joghurt", lists: 2, recipes: 1 });
+    expect(proposal.recipeLabelSingular).toBe("Rezept");
+  });
+
+  it("turns a rename onto another article's name into a merge (favorite flag included)", async () => {
+    const quack = await article("Quack");
+    const quark = await article("Quark");
+    await db.favorite.create({ data: { projectId: ctx.projectId, catalogItemId: quack.id } });
+    const { proposal } = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "rename", catalogItemId: quack.id, newName: "quark" }],
+    });
+    if (proposal.kind !== "catalog") throw new Error("expected catalog");
+    expect(proposal.changes[0]).toMatchObject({
+      kind: "merge", fromId: quack.id, fromName: "Quack", intoId: quark.id, intoName: "Quark", favorite: true,
+    });
+  });
+
+  it("keeps a case-only rename of the same article a rename", async () => {
+    const milch = await article("milch");
+    const { proposal } = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "rename", catalogItemId: milch.id, newName: "Milch" }],
+    });
+    if (proposal.kind !== "catalog") throw new Error("expected catalog");
+    expect(proposal.changes[0].kind).toBe("rename");
+  });
+
+  it("normalises the unit of update_defaults", async () => {
+    const mehl = await article("Mehl");
+    const { proposal } = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "update_defaults", catalogItemId: mehl.id, unit: "Gramm", category: "Backen" }],
+    });
+    if (proposal.kind !== "catalog") throw new Error("expected catalog");
+    expect(proposal.changes[0]).toMatchObject({ kind: "update_defaults", unit: "g", category: "Backen" });
+  });
+
+  it("answers a foreign article like a missing one: „Artikel nicht gefunden“", async () => {
+    const foreign = await article("Fremd", {}, otherProjectId);
+    await expect(
+      call(proposeCatalogChangesTool, { changes: [{ type: "rename", catalogItemId: foreign.id, newName: "Eigen" }] }),
+    ).rejects.toMatchObject({ status: 404, message: "Artikel nicht gefunden" });
+  });
+
+  it("rejects a merge into itself, an empty list and an update without fields", async () => {
+    const milch = await article("Milch");
+    await expect(call(proposeCatalogChangesTool, { changes: [{ type: "merge", fromId: milch.id, intoId: milch.id }] })).rejects.toBeInstanceOf(ToolArgumentError);
+    expect(() => proposeCatalogChangesTool.parseArgs({ changes: [] })).toThrow(ToolArgumentError);
+    expect(() => proposeCatalogChangesTool.parseArgs({ changes: [{ type: "update_defaults", catalogItemId: milch.id }] })).toThrow(ToolArgumentError);
+    expect(() => proposeCatalogChangesTool.parseArgs({ changes: [{ type: "explode", catalogItemId: milch.id }] })).toThrow(ToolArgumentError);
+  });
+
+  // Owner UAT 2027-01-01: ~20 merges in one call exhausted MAX_OUTPUT_TOKENS (reasoning counts too).
+  // The tool now caps a card at MAX_CATALOG_CHANGES_PER_CARD and tells the model to work in batches.
+  it("caps a card at 5 changes with a correctable German error that asks for batches", () => {
+    const one = { type: "rename", catalogItemId: "11111111-1111-4111-8111-111111111111", newName: "X" };
+    expect(MAX_CATALOG_CHANGES_PER_CARD).toBe(5);
+    expect(() => proposeCatalogChangesTool.parseArgs({ changes: Array(5).fill(one) })).not.toThrow();
+    let message = "";
+    try {
+      proposeCatalogChangesTool.parseArgs({ changes: Array(6).fill(one) });
+    } catch (e) {
+      expect(e).toBeInstanceOf(ToolArgumentError);
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/höchstens 5/);
+    expect(message).toMatch(/Stapel|Batches/i);
+  });
+
+  it("tells the model in the tool description to propose at most 5 changes per card", () => {
+    const d = proposeCatalogChangesTool.definition.description;
+    expect(d).not.toContain("Bundle all corrections");
+    expect(d).toMatch(/at most 5/);
+  });
+
+  it("writes nothing and exposes the proposal through toProposal", async () => {
+    const joghurd = await article("Joghurd");
+    const result = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "rename", catalogItemId: joghurd.id, newName: "Joghurt" }],
+    });
+    expect((await db.catalogItem.findUniqueOrThrow({ where: { id: joghurd.id } })).name).toBe("Joghurd");
+    const split = proposeCatalogChangesTool.toProposal?.(result);
+    expect(split?.proposal).toBe(result.proposal);
+    expect(split?.modelResult).toBe(result.forModel);
   });
 });

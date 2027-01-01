@@ -2,8 +2,11 @@ import type { PrismaClient } from "@prisma/client";
 import { normalizeName } from "@/lib/catalog/normalize";
 import { canonicalUnit } from "@/lib/units/aliases";
 import { unitForQuantity } from "@/lib/units/requireQuantity";
+import { countListsUsingArticle, countRecipesUsingArticle } from "@/lib/catalog/manage";
+import { ApiError } from "@/lib/http/errors";
+import { ToolArgumentError } from "../tools/types";
 import { bestSimilar } from "./similarity";
-import type { ProposalLine } from "./types";
+import type { CatalogChange, CatalogChangeRequest, ProposalLine } from "./types";
 
 /**
  * Resolution: turns the model's free-text lines into catalog-aware proposal lines (spec §4, A9).
@@ -115,4 +118,78 @@ export function resolveLines(
           : { kind: "new" },
     };
   });
+}
+
+/**
+ * Resolves the model's catalog corrections into cards the user can judge (A2: reads only).
+ *
+ * Why it counts lists/recipes/favorite HERE: the card must show the EFFECT of a correction
+ * („3 Listen, 1 Rezept") before the user confirms — a rename is cheap, a merge is not reversible.
+ *
+ * Rules (plan, open decision 4):
+ * - every article is looked up in the PROJECT's catalog index; a foreign or missing id answers
+ *   „Artikel nicht gefunden" (a foreign id must not reveal that it exists elsewhere);
+ * - a rename whose normalised new name equals ANOTHER article's becomes a merge into that one,
+ *   because the catalog's unique (project, normalizedName) index would refuse a plain rename;
+ * - a rename to the article's OWN normalised name (a case fix) stays a rename;
+ * - update_defaults units go through resolveUnit so „Gramm" becomes „g" like everywhere else.
+ * `newId` is injected like in resolveLines (production passes randomUUID).
+ */
+export async function resolveCatalogChanges(
+  db: PrismaClient,
+  projectId: string,
+  inputs: CatalogChangeRequest[],
+  newId: () => string,
+): Promise<CatalogChange[]> {
+  // One catalog read for the whole batch instead of one query per article.
+  const index = await loadCatalogIndex(db, projectId);
+  const byId = new Map(index.all.map((entry) => [entry.id, entry]));
+  const find = (id: string): CatalogIndexEntry => {
+    const entry = byId.get(id);
+    if (!entry) throw new ApiError(404, "Artikel nicht gefunden");
+    return entry;
+  };
+
+  // Builds a merge card; shared by explicit merges and renames that collide with another article.
+  const mergeChange = async (from: CatalogIndexEntry, into: CatalogIndexEntry): Promise<CatalogChange> => {
+    if (from.id === into.id) throw new ToolArgumentError("merge: fromId and intoId must differ");
+    const [lists, recipes, favorite] = await Promise.all([
+      countListsUsingArticle(db, projectId, from.id),
+      countRecipesUsingArticle(db, projectId, from.id),
+      // Favorite identity is (project, article); a row for `from` moves onto `into` on merge.
+      db.favorite.findFirst({ where: { projectId, catalogItemId: from.id }, select: { id: true } }),
+    ]);
+    return {
+      id: newId(), kind: "merge", fromId: from.id, fromName: from.name, intoId: into.id, intoName: into.name,
+      lists, recipes, favorite: favorite !== null,
+    };
+  };
+
+  const changes: CatalogChange[] = [];
+  // Sequential on purpose: it keeps the card's order equal to the model's order.
+  for (const input of inputs) {
+    if (input.kind === "merge") {
+      changes.push(await mergeChange(find(input.fromId), find(input.intoId)));
+    } else if (input.kind === "update_defaults") {
+      const article = find(input.catalogItemId);
+      const change: CatalogChange = { id: newId(), kind: "update_defaults", catalogItemId: article.id, name: article.name };
+      if (input.unit !== undefined) change.unit = resolveUnit(input.unit, index);
+      if (input.category !== undefined) change.category = input.category?.trim() || null;
+      changes.push(change);
+    } else {
+      const article = find(input.catalogItemId);
+      const newName = input.newName.trim().replace(/\s+/g, " ");
+      const other = index.byNormalized.get(normalizeName(newName));
+      if (other && other.id !== article.id) {
+        changes.push(await mergeChange(article, other));
+      } else {
+        const [lists, recipes] = await Promise.all([
+          countListsUsingArticle(db, projectId, article.id),
+          countRecipesUsingArticle(db, projectId, article.id),
+        ]);
+        changes.push({ id: newId(), kind: "rename", catalogItemId: article.id, fromName: article.name, newName, lists, recipes });
+      }
+    }
+  }
+  return changes;
 }

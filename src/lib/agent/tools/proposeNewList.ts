@@ -3,6 +3,7 @@ import { MAX_LIST_NAME_LENGTH } from "@/lib/lists/lists";
 import { MAX_RECIPE_COUNT } from "@/lib/recipes/expand";
 import { getRecipeWithItems } from "@/lib/recipes/recipes";
 import { isUuid } from "@/lib/validate";
+import { MAX_PROPOSAL_RECIPES } from "../config";
 import { loadCatalogIndex, resolveLines } from "../proposals/resolve";
 import type { Proposal } from "../proposals/types";
 import { expectObject, requiredString } from "./args";
@@ -32,7 +33,7 @@ export const proposeNewListTool: AgentTool<NewListArgs, ProposalToolResult> = {
   definition: {
     name: "propose_new_list",
     description:
-      "Proposes a new list with entries (and optionally recipes to add) as a CARD in the chat that the user confirms with „Übernehmen“. Nothing is written by this call. Entries are matched against the project's catalog; use the catalog's names where possible.",
+      "Proposes a new list with entries (and optionally recipes to add) as a CARD in the chat that the user confirms with „Übernehmen“. Nothing is written by this call. Entries are matched against the project's catalog; use the catalog's names where possible. A card holds at most 100 entries; for more, put the first 100 on this card and propose the rest with propose_add_entries once the card was übernommen (its list id is in the [Karten: …] note). Never drop entries silently.",
     parameters: {
       type: "object",
       properties: {
@@ -83,6 +84,11 @@ export const proposeNewListTool: AgentTool<NewListArgs, ProposalToolResult> = {
     let recipes: NewListArgs["recipes"] = [];
     if (obj.recipes !== undefined && obj.recipes !== null) {
       if (!Array.isArray(obj.recipes)) throw new ToolArgumentError("recipes must be an array");
+      // Same cap as the apply-body parser (shared constant): a card the server would refuse must
+      // never be created. The German message lets the model correct itself and retry.
+      if (obj.recipes.length > MAX_PROPOSAL_RECIPES) {
+        throw new ToolArgumentError(`Zu viele Rezepte: höchstens ${MAX_PROPOSAL_RECIPES} pro Karte.`);
+      }
       recipes = obj.recipes.map((item, i) => {
         const r = (typeof item === "object" && item !== null ? item : {}) as Record<string, unknown>;
         if (typeof r.recipeId !== "string" || !isUuid(r.recipeId)) {
@@ -126,4 +132,6 @@ export const proposeNewListTool: AgentTool<NewListArgs, ProposalToolResult> = {
     return { proposal, forModel: modelSummary(proposal.id, `Neue Liste „${args.name}“`, lines, notes) };
   },
   marker: proposalMarker,
+  // Splits the card (for the client) from the compact summary (for the model), see AgentTool.toProposal.
+  toProposal: (result) => ({ modelResult: result.forModel, proposal: result.proposal }),
 };

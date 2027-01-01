@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_DISPLAY_MESSAGES } from "../config";
+import { initialCardState } from "../proposals/cardState";
+import type { Proposal } from "../proposals/types";
 import {
   AGENT_STORAGE_PREFIX,
   agentStorageKey,
@@ -131,5 +133,44 @@ describe("deviceStore", () => {
     clearAllConversations(s);
     expect(s.length).toBe(1);
     expect(s.getItem("other.app.key")).toBe("keep");
+  });
+
+  it("restores a valid card and drops a malformed card without dropping the bubble", () => {
+    const proposal: Proposal = {
+      id: "p1", replaces: null, kind: "add_entries", listId: "l1", listName: "Einkauf",
+      lines: [{ id: "a", name: "Milch", catalogItemId: null, quantity: null, unit: null, category: null, badge: { kind: "new" } }],
+    };
+    const good = { proposal, state: { ...initialCardState(proposal), status: "applied" as const } };
+    const s = new MemoryStorage();
+    // Written through JSON directly so the malformed card bypasses the type system, like damaged storage would.
+    s.setItem(k, JSON.stringify({
+      ...conv,
+      savedAt: 0,
+      display: [
+        { id: "m1", role: "assistant", text: "Vorschlag", cards: [good, { proposal: { id: "x" }, state: {} }] },
+        { id: "m2", role: "assistant", text: "Kaputt", cards: [{ nope: true }] },
+        { id: "m3", role: "user", text: "Ohne Karten" },
+      ],
+    }));
+    const loaded = loadConversation(s, k, 0);
+    expect(loaded?.display).toHaveLength(3);
+    expect(loaded?.display[0].cards).toEqual([good]);
+    // A bubble whose cards are all damaged keeps its text and simply has no cards.
+    expect(loaded?.display[1]).toEqual({ id: "m2", role: "assistant", text: "Kaputt" });
+    expect(loaded?.display[2]).toEqual({ id: "m3", role: "user", text: "Ohne Karten" });
+  });
+
+  it("drops a card with damaged NESTED content but keeps the bubble and its good card", () => {
+    const base = { replaces: null, listId: "l1", listName: "Einkauf" };
+    const line = { id: "a", name: "Milch", catalogItemId: null, quantity: null, unit: null, category: null };
+    const state = { status: "open", disabled: [], switched: [], name: null, result: null, error: null, reported: false };
+    const good = { proposal: { ...base, id: "ok", kind: "add_entries", lines: [{ ...line, badge: { kind: "new" } }] }, state };
+    const brokenBadge = { proposal: { ...base, id: "b1", kind: "add_entries", lines: [{ ...line, badge: { kind: "similar" } }] }, state };
+    const brokenRecipes = { proposal: { ...base, id: "b2", kind: "new_list", name: "X", lines: [], recipes: [null] }, state };
+    const s = new MemoryStorage();
+    s.setItem(k, JSON.stringify({ ...conv, savedAt: 0, display: [{ id: "m1", role: "assistant", text: "Hi", cards: [brokenBadge, good, brokenRecipes] }] }));
+    const loaded = loadConversation(s, k, 0);
+    expect(loaded?.display).toHaveLength(1);
+    expect(loaded?.display[0].cards?.map((c) => c.proposal.id)).toEqual(["ok"]);
   });
 });

@@ -27,7 +27,7 @@ export const proposeAddEntriesTool: AgentTool<AddEntriesArgs, ProposalToolResult
   definition: {
     name: "propose_add_entries",
     description:
-      "Proposes entries to add to an existing open list as a CARD in the chat that the user confirms with „Übernehmen“. Nothing is written by this call. The listId comes from get_project_overview; it is not the list's name.",
+      "Proposes entries to add to an existing open list as a CARD in the chat that the user confirms with „Übernehmen“. Nothing is written by this call. The listId is not the list's name: for an existing list it comes from get_project_overview; for a list from an earlier propose_new_list card it comes from the [Karten: …] note („übernommen als Liste „…“ (listId)“), which exists only AFTER the user took that card over, so wait until the first card is übernommen before proposing the follow-up. A card holds at most 100 entries; for more, put the first 100 here, say how many remain and propose the rest with a further propose_add_entries card. Never drop entries silently.",
     parameters: {
       type: "object",
       properties: {
@@ -88,4 +88,6 @@ export const proposeAddEntriesTool: AgentTool<AddEntriesArgs, ProposalToolResult
     return { proposal, forModel: modelSummary(proposal.id, `Einträge für ${list.name}`, lines) };
   },
   marker: proposalMarker,
+  // Splits the card (for the client) from the compact summary (for the model), see AgentTool.toProposal.
+  toProposal: (result) => ({ modelResult: result.forModel, proposal: result.proposal }),
 };

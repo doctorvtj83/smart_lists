@@ -104,15 +104,46 @@ export const RECENT_LISTS_MAX = 10;
 
 // --- Slice 24: proposals, apply, history size ---
 
-/** A proposal card carries at most this many entries/lines (keeps the card and the apply body small). */
-export const MAX_PROPOSAL_LINES = 50;
-/** A catalog card carries at most this many changes. */
-export const MAX_CATALOG_CHANGES = 20;
-
 /** Below MAX_HISTORY_MESSAGES so a trimmed history leaves room for the next turn. */
 export const HISTORY_TRIM_MESSAGES = 200;
 /** Below the request cap so history plus one maximal UTF-8 user message fits the next request. */
 export const HISTORY_TRIM_BYTES = 256 * 1024;
+/**
+ * A proposal card carries at most this many entries/lines (keeps the card and the apply body small).
+ * Owner decision 2027-01-01: raised from 50 to 100. One constant for BOTH the tool side
+ * (parseLineInputs) and the apply side (parseApply reuses parseLineInputs).
+ */
+export const MAX_PROPOSAL_LINES = 100;
+/**
+ * A new-list card attaches at most this many recipes. One constant for BOTH the propose_new_list
+ * tool and the apply-body parser, so valid tool output can never become an unapplicable card.
+ */
+export const MAX_PROPOSAL_RECIPES = 50;
+/**
+ * The apply route accepts a catalog card with at most this many changes. Deliberately larger than
+ * MAX_CATALOG_CHANGES_PER_CARD: cards created before the per-card cap was lowered (and any card the
+ * UI could legitimately have carried) must stay applicable.
+ */
+export const MAX_CATALOG_CHANGES = 20;
+/**
+ * propose_catalog_changes accepts at most this many changes per call (owner UAT 2027-01-01: ~20
+ * merges in one call exhausted MAX_OUTPUT_TOKENS, reasoning tokens included). Enforced server-side
+ * in argument parsing; the model works through a long list in batches of this size.
+ */
+export const MAX_CATALOG_CHANGES_PER_CARD = 5;
+/** A turn request reports at most this many card outcomes (cardEvents); more is a tampered body. */
+export const MAX_CARD_EVENTS = 20;
+/** Longest card title kept in a card-event note (the title is user-visible text echoed to the model). */
+export const MAX_CARD_EVENT_TITLE_CHARS = 120;
+/**
+ * The apply route refuses a body above this many bytes (413). This is ONLY an abuse guard (memory),
+ * not a content rule: the real limits are the field and line caps in parseApply, and the byte cap
+ * must never be the one that rejects a legal card. Worst legal 100-line card with 50 recipe refs,
+ * measured: ~59 KB as ASCII, ~139 KB with CJK text (3 bytes per character), ~259 KB when the text
+ * is JSON-escaped control characters (6 bytes per character). All fit below 512 KiB, the same cap
+ * as a whole agent turn request (MAX_REQUEST_BYTES). A realistic 100-line card is ~15 KiB.
+ */
+export const MAX_APPLY_REQUEST_BYTES = MAX_REQUEST_BYTES;
 
 // ---------------------------------------------------------------------------
 // Environment

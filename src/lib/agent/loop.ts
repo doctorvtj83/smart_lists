@@ -9,6 +9,7 @@ import {
 } from "./config";
 import { applyMarkers, formatMarker, trimHistory } from "./history/shape";
 import type { ChatMessage, Llm, ToolCall } from "./llm/types";
+import type { Proposal } from "./proposals/types";
 import { SYSTEM_PROMPT } from "./prompt";
 import { runToolCall, toolDefinitions, type ToolOutcome } from "./tools/registry";
 import type { ToolContext } from "./tools/types";
@@ -22,10 +23,10 @@ export const ROUND_LIMIT_REPLY = "Das war zu viel auf einmal — versuch es in k
 export const EMPTY_REPLY = "Dazu habe ich gerade keine Antwort — formuliere es bitte anders.";
 /**
  * The fixed answer when the model's answer was cut at MAX_OUTPUT_TOKENS before any text (owner UAT
- * 2027-01-01). It names the real cause — size — and the way out, instead of EMPTY_REPLY's
+ * 2027-01-01). It names the real cause — size — and offers a smaller step (the first 5 cases), instead of EMPTY_REPLY's
  * „formuliere es bitte anders", which sent the user rewording a question that was fine.
  */
-export const TRUNCATED_REPLY = "Das war zu umfangreich für eine Antwort — frag bitte gezielter, zum Beispiel nach einer Kategorie.";
+export const TRUNCATED_REPLY = "Das war zu umfangreich für eine Antwort — gehen wir in kleinen Schritten vor: Bitte mich zuerst um die ersten 5 Fälle.";
 /** Appended to a partial answer that was cut at MAX_OUTPUT_TOKENS, so a cut-off list is not read as complete. */
 export const TRUNCATED_NOTE = "\n\n(Antwort gekürzt — frag gezielter nach, wenn etwas fehlt.)";
 
@@ -45,6 +46,50 @@ export function emptyTurnUsage(): TurnUsage {
   return { rounds: 0, lastPromptTokens: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
 }
 
+/**
+ * Builds the user message of a turn — the ONE place where that message is shaped.
+ *
+ * The optional `note` (the card-event note, see proposals/events.ts) goes in front of the typed
+ * text, separated by a blank line, so the model reads what happened to earlier cards before the new
+ * request. Slice 25 extends this helper with the image part.
+ */
+export function buildUserMessage(text: string, note: string | null): ChatMessage {
+  return { role: "user", content: note ? `${note}\n\n${text}` : text };
+}
+
+/**
+ * Stable JSON: object keys sorted recursively, so two argument objects that differ only in key
+ * order serialise identically. Arrays keep their order (a different order is a different request).
+ */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/**
+ * The identity of a proposal tool call: canonical tool name + canonical arguments. The generated
+ * uuids (card id, list id, line ids) are minted INSIDE the tool, so they are not part of the args
+ * and cannot make two identical calls look different. Null for non-proposal tools (reads are
+ * cheap and idempotent; they are never deduped). Unparseable args fall back to the raw text.
+ */
+function proposalKey(call: ToolCall): string | null {
+  if (!call.name.startsWith("propose_")) return null;
+  let args: string;
+  try {
+    args = canonicalJson(JSON.parse(call.arguments));
+  } catch {
+    args = call.arguments;
+  }
+  return `${call.name}:${args}`;
+}
+
 /** What one turn produces. */
 export interface TurnResult {
   reply: string;
@@ -52,6 +97,8 @@ export interface TurnResult {
   history: ChatMessage[];
   usage: TurnUsage;
   hitRoundLimit: boolean;
+  /** The cards proposed in this turn, in call order (also on the round-limit/deadline path). */
+  proposals: Proposal[];
   /** The final answer was cut at MAX_OUTPUT_TOKENS; logged as its own outcome to calibrate the budget. */
   truncated: boolean;
 }
@@ -72,6 +119,8 @@ export async function runTurn(input: {
   ctx: ToolContext;
   history: ChatMessage[];
   text: string;
+  /** Card-event note for the user message (null/absent: none). */
+  note?: string | null;
   runTool?: (ctx: ToolContext, call: ToolCall) => Promise<ToolOutcome>;
   clock?: () => number;
   /** Caller-owned accumulator: updated in place so partial usage survives thrown errors. */
@@ -84,12 +133,37 @@ export async function runTurn(input: {
   const startedAt = clock();
   // Append-only: the history from the device goes first, unchanged, so the request prefix matches
   // the previous turn's and the provider can serve it from its cache (spec §6.2).
-  const messages: ChatMessage[] = [...input.history, { role: "user", content: text }];
+  const messages: ChatMessage[] = [...input.history, buildUserMessage(text, input.note ?? null)];
   // Computed once per turn: the definitions are identical for every round anyway.
   const tools = toolDefinitions(ctx);
   // Marker text per tool-call id, collected along the way and applied after the turn.
   const markers = new Map<string, string>();
   const usage = input.usage ?? emptyTurnUsage();
+  // Cards produced by proposal tools, collected in call order across all rounds.
+  const proposals: Proposal[] = [];
+  // Proposal calls already started in THIS turn, by proposalKey. The PROMISE is stored (not the
+  // outcome) so that identical calls of one parallel round share a single execution.
+  //
+  // Why dedupe at all (owner UAT): the model sometimes issues the same propose_add_entries twice for
+  // one message. Each execution mints its own card, and applying BOTH would write the entries twice:
+  // operations.ts merges compatible quantified entries (same article and unit), so the second apply
+  // ADDS its quantities to the first's rows and "2 l Milch" silently becomes "4 l Milch".
+  const started = new Map<string, Promise<ToolOutcome>>();
+  /** Runs a tool call; a repeated proposal call reuses the first one's outcome and emits no card. */
+  const runOnce = async (call: ToolCall): Promise<ToolOutcome> => {
+    const key = proposalKey(call);
+    if (key === null) return runTool(ctx, call);
+    const first = started.get(key);
+    if (first === undefined) {
+      const run = runTool(ctx, call);
+      started.set(key, run);
+      return run;
+    }
+    // Answer THIS call id (the history needs every call answered) with the first result's content,
+    // but without the proposal: the card already exists.
+    const outcome = await first;
+    return { ...outcome, toolCallId: call.id, proposal: null };
+  };
 
   let reply: string | null = null;
   let truncated = false;
@@ -118,9 +192,10 @@ export async function runTurn(input: {
     // All calls of one round run in parallel (spec §2.4 point 2): they are independent reads, and
     // the user waits for the slowest one instead of the sum. Promise.all keeps the results in CALL
     // order, which is the order the tool messages must follow.
-    const outcomes = await Promise.all(response.toolCalls.map((call) => runTool(ctx, call)));
+    const outcomes = await Promise.all(response.toolCalls.map(runOnce));
     for (const outcome of outcomes) {
       messages.push({ role: "tool", toolCallId: outcome.toolCallId, content: outcome.content });
+      if (outcome.proposal) proposals.push(outcome.proposal);
       if (outcome.summary !== null) markers.set(outcome.toolCallId, formatMarker(outcome.name, outcome.summary));
     }
     // Checked only between rounds, after the tool results are in: the history stays well-formed
@@ -141,5 +216,5 @@ export async function runTurn(input: {
     usage.lastPromptTokens,
     { tokenBudget: HISTORY_TOKEN_BUDGET, maxMessages: HISTORY_TRIM_MESSAGES, maxBytes: HISTORY_TRIM_BYTES },
   );
-  return { reply: finalReply, history, usage, hitRoundLimit, truncated };
+  return { reply: finalReply, history, usage, hitRoundLimit, truncated, proposals };
 }

@@ -1,0 +1,171 @@
+/* Padding lives here, not in Card: Card deliberately owns only surface, border, radius, shadow. */
+.card {
+  padding: 12px 14px;
+  max-width: 100%; /* fits inside the assistant bubble's width */
+}
+
+.dimmed {
+  opacity: 0.6;
+}
+
+.header {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+  margin-bottom: 6px;
+}
+
+.name {
+  font-size: 16px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+/*
+ * InlineEdit's resting button lives in src/components/ui (not editable here), so its tap target is
+ * widened from the outside: same element, 44px floor, text stays vertically centred.
+ */
+.name button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One row per line: same density as the list rows (44px tap floor, hairline separators). */
+.line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-top: 1px solid var(--color-hairline-weak);
+}
+
+.line:first-child {
+  border-top: 0;
+}
+
+.line[data-off="true"] .lineText {
+  color: var(--color-text-checked);
+  text-decoration: line-through;
+}
+
+/* Wrapper that guarantees the switch a 44px-high row to sit in (Toggle's own hit area is the ::after). */
+.lineToggle {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 44px;
+}
+
+.lineText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 14.5px;
+  color: var(--color-text-primary);
+}
+
+.lineName {
+  overflow-wrap: anywhere;
+}
+
+.amount {
+  font-size: 13px;
+  color: var(--color-text-tertiary);
+}
+
+/* The „ähnlich: X" badge-as-button: looks like a Badge, but centres a ≥44px hit area on itself. */
+.similar {
+  position: relative;
+  /* May shrink and wrap, so a long article name stays inside the bubble instead of overflowing it. */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-tint);
+  color: var(--color-accent-dark);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.similar::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.recipes {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--color-hairline-weak);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* Both action buttons get a 44px floor; Button's `text` variant has none of its own. */
+.action {
+  min-height: 44px;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-success-text);
+}
+
+.resultLink {
+  /* 44px floor: the link is the card's only way forward after applying. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-accent-dark);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--color-danger);
+}

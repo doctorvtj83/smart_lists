@@ -45,7 +45,13 @@ export function parseLineInputs(
   if (!Array.isArray(raw)) throw new ToolArgumentError(`${key} must be an array`);
   if (raw.length < opts.min) throw new ToolArgumentError(`${key} must contain at least ${opts.min} item(s)`);
   if (raw.length > MAX_PROPOSAL_LINES) {
-    throw new ToolArgumentError(`${key} must contain at most ${MAX_PROPOSAL_LINES} items`);
+    // German and actionable: the model relays it to the user and must not silently drop items.
+    throw new ToolArgumentError(
+      `Eine Karte fasst höchstens ${MAX_PROPOSAL_LINES} Einträge, ${key} enthält ${raw.length}. ` +
+        `Schlage die ersten ${MAX_PROPOSAL_LINES} auf dieser Karte vor und den Rest mit einer Folgekarte ` +
+        `(nach dem Übernehmen). Sage dem Nutzer, wie viele (${raw.length - MAX_PROPOSAL_LINES}) noch übrig sind. ` +
+        `Lass keine Einträge stillschweigend weg.`,
+    );
   }
   return raw.map((item, i) => {
     const where = `${key}[${i}]`;

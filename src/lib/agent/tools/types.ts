@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import type { ToolDefinition } from "../llm/types";
+import type { Proposal } from "../proposals/types";
 
 /**
  * What every tool handler gets: the database and the caller's identity.
@@ -48,4 +49,10 @@ export interface AgentTool<A = unknown, R = unknown> {
   run(ctx: ToolContext, args: A): Promise<R>;
   /** German one-line summary, used when a large result is replaced by a history marker (§6.2). */
   marker(result: R): string;
+  /**
+   * Proposal tools only (Slice 24): splits the result into what the MODEL reads (`modelResult`, a
+   * compact summary without the card's ids) and the card for the CLIENT (`proposal`). Read tools
+   * leave it undefined and their whole result goes to the model as before.
+   */
+  toProposal?(result: R): { modelResult: unknown; proposal: Proposal };
 }

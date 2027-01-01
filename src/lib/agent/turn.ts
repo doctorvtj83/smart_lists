@@ -4,6 +4,8 @@ import { requireMembership } from "@/lib/projects/guard";
 import { MAX_REQUEST_BYTES } from "./config";
 import { parseTurnRequest } from "./history/validate";
 import { LlmUnavailableError, type ChatMessage, type Llm } from "./llm/types";
+import { formatCardEventsNote, parseCardEvents } from "./proposals/events";
+import type { Proposal } from "./proposals/types";
 import { emptyTurnUsage, runTurn } from "./loop";
 import { logTurnUsage } from "./usageLog";
 
@@ -31,7 +33,7 @@ export async function handleAgentTurn(
   deps: AgentTurnDeps,
   projectId: string,
   rawBody: string,
-): Promise<{ reply: string; history: ChatMessage[] }> {
+): Promise<{ reply: string; proposals: Proposal[]; history: ChatMessage[] }> {
   // Bytes, not characters: the limit protects the server's memory, and „ä" is two bytes.
   if (Buffer.byteLength(rawBody) > MAX_REQUEST_BYTES) throw new ApiError(413, "Nachricht zu groß");
 
@@ -42,6 +44,8 @@ export async function handleAgentTurn(
     throw new ApiError(400, "Ungültige Anfrage");
   }
   const { history, text } = parseTurnRequest(body);
+  // Card outcomes the device reports (validate.ts stays untouched; same 400 for malformed input).
+  const cardEvents = parseCardEvents(body);
 
   await requireMembership(deps.db, projectId, deps.userId);
   // Narrow select: the turn needs one flag (recipe tools on/off), read live on every turn so a
@@ -62,6 +66,7 @@ export async function handleAgentTurn(
       ctx: { db: deps.db, projectId, userId: deps.userId, recipesEnabled: project.recipesEnabled, now: started },
       history,
       text,
+      note: formatCardEventsNote(cardEvents),
       usage,
     });
     logTurnUsage(
@@ -76,7 +81,7 @@ export async function handleAgentTurn(
       },
       deps.log,
     );
-    return { reply: result.reply, history: result.history };
+    return { reply: result.reply, proposals: result.proposals, history: result.history };
   } catch (error) {
     // Successful rounds were already charged even when a later provider call or tool fails.
     // Log those partial counts once for every loop failure; validation before the loop stays unlogged.

@@ -24,7 +24,7 @@ export const proposeRecipeTool: AgentTool<RecipeArgs, ProposalToolResult> = {
   definition: {
     name: "propose_recipe",
     description:
-      "Proposes a new recipe with lines as a CARD in the chat that the user confirms with „Übernehmen“. Nothing is written by this call. Quantities are per ONE unit of the recipe (e.g. per single portion set); lists multiply them later.",
+      "Proposes a new recipe with lines as a CARD in the chat that the user confirms with „Übernehmen“. Nothing is written by this call. Quantities are per ONE unit of the recipe (e.g. per single portion set); lists multiply them later. A card holds at most 100 lines; if a recipe has more, say so instead of dropping lines silently.",
     parameters: {
       type: "object",
       properties: {
@@ -93,4 +93,6 @@ export const proposeRecipeTool: AgentTool<RecipeArgs, ProposalToolResult> = {
     return { proposal, forModel: modelSummary(proposal.id, `${labels.singular} „${args.name}“`, lines, notes) };
   },
   marker: proposalMarker,
+  // Splits the card (for the client) from the compact summary (for the model), see AgentTool.toProposal.
+  toProposal: (result) => ({ modelResult: result.forModel, proposal: result.proposal }),
 };
