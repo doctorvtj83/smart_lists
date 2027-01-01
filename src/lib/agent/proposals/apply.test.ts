@@ -84,7 +84,8 @@ describe("applyProposal: new_list", () => {
     const first = await applyProposal(db, ctx(), request);
     const second = await applyProposal(db, ctx(), request);
     if (request.kind !== "new_list") throw new Error("unreachable");
-    expect(first).toEqual({ href: `/lists/${request.listId}`, linkLabel: "Liste öffnen" });
+    // The result carries the PERSISTED name and the list id, so the model can find the list later.
+    expect(first).toEqual({ href: `/lists/${request.listId}`, linkLabel: "Liste öffnen", name: "Wochenende", entityId: request.listId });
     expect(second).toEqual(first);
     expect(await db.list.count({ where: { projectId } })).toBe(1);
     const items = await db.listItem.findMany({ where: { listId: request.listId }, include: { catalogItem: true } });
@@ -170,6 +171,15 @@ describe("applyProposal: new_list", () => {
     expect(await db.list.count({ where: { projectId } })).toBe(0);
   });
 
+  it("reports the name the list is persisted under (a user-renamed card), not a stale one", async () => {
+    // A replay finds the list already stored; the authoritative name is the stored one.
+    const request = newListRequest([], { name: "Rewe 02.01." });
+    if (request.kind !== "new_list") throw new Error("unreachable");
+    await db.list.create({ data: { id: request.listId, projectId, name: "Rewe 02.01." } });
+    const result = await applyProposal(db, ctx(), { ...request, name: "Käse & Pizza" });
+    expect(result).toMatchObject({ name: "Rewe 02.01.", entityId: request.listId });
+  });
+
   it("creates an empty list when the card has no entries and no recipes", async () => {
     // Spec §5.2 does not forbid it (only PROPOSING an empty list is refused, Task 5), and the user
     // may have switched every line off on purpose: an empty list is a legal, useful result.
@@ -177,7 +187,7 @@ describe("applyProposal: new_list", () => {
     const first = await applyProposal(db, ctx(), request);
     const second = await applyProposal(db, ctx(), request);
     if (request.kind !== "new_list") throw new Error("unreachable");
-    expect(first).toEqual({ href: `/lists/${request.listId}`, linkLabel: "Liste öffnen" });
+    expect(first).toEqual({ href: `/lists/${request.listId}`, linkLabel: "Liste öffnen", name: "Wochenende", entityId: request.listId });
     expect(second).toEqual(first);
     expect(await db.list.count({ where: { projectId } })).toBe(1);
     expect(await db.listItem.count()).toBe(0);
@@ -189,7 +199,7 @@ describe("applyProposal: new_list", () => {
     // The winning request: same id, same project, already committed.
     await db.list.create({ data: { id: request.listId, projectId, name: "Wochenende" } });
     const result = await applyProposal(loseFirstLookup(db, "list"), ctx(), request);
-    expect(result).toEqual({ href: `/lists/${request.listId}`, linkLabel: "Liste öffnen" });
+    expect(result).toEqual({ href: `/lists/${request.listId}`, linkLabel: "Liste öffnen", name: "Wochenende", entityId: request.listId });
     expect(await db.list.count({ where: { projectId } })).toBe(1);
     // The loser did not delete the list it did not create, and its entries landed once.
     expect(await db.listItem.count({ where: { listId: request.listId } })).toBe(1);
@@ -224,6 +234,12 @@ describe("applyProposal: add_entries", () => {
     const rows = await db.listItem.findMany({ where: { listId: list.id } });
     expect(rows).toHaveLength(1);
     expect(rows[0].quantity).toBe(3);
+  });
+
+  it("reports the persisted list name and id of the target list", async () => {
+    const list = await db.list.create({ data: { projectId, name: "Rewe 02.01." } });
+    const result = await applyProposal(db, ctx(), addRequest(list.id, [entry({ name: "Milch" })]));
+    expect(result).toMatchObject({ name: "Rewe 02.01.", entityId: list.id });
   });
 
   it("refuses a list from another project and writes nothing", async () => {
@@ -274,7 +290,12 @@ describe("applyProposal: recipe", () => {
     const first = await applyProposal(db, ctx(), request);
     await applyProposal(db, ctx(), request);
     if (request.kind !== "recipe") throw new Error("unreachable");
-    expect(first).toEqual({ href: `/projects/${projectId}/rezepte/${request.recipeId}`, linkLabel: "Rezept öffnen" });
+    expect(first).toEqual({
+      href: `/projects/${projectId}/rezepte/${request.recipeId}`,
+      linkLabel: "Rezept öffnen",
+      name: "Pfannkuchen",
+      entityId: request.recipeId,
+    });
     expect(await db.recipe.count({ where: { projectId } })).toBe(1);
     const items = await db.recipeItem.findMany({ where: { recipeId: request.recipeId }, include: { catalogItem: true } });
     expect(items).toHaveLength(2);
@@ -571,7 +592,7 @@ describe("handleApply", () => {
   it("applies a valid body for a member", async () => {
     const list = await db.list.create({ data: { projectId, name: "Einkauf" } });
     const result = await handleApply({ db, userId: memberId }, projectId, body({ listId: list.id }));
-    expect(result).toEqual({ href: `/lists/${list.id}`, linkLabel: "Liste öffnen" });
+    expect(result).toEqual({ href: `/lists/${list.id}`, linkLabel: "Liste öffnen", name: "Einkauf", entityId: list.id });
   });
 
   it("refuses non-members with 404", async () => {

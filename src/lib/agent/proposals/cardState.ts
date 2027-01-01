@@ -1,5 +1,5 @@
 import { cardTitle } from "./describe";
-import type { ApplyEntry, ApplyRequest, ApplyResult, CardEvent, CatalogChangeRequest, Proposal, ProposalLine } from "./types";
+import type { ApplyEntry, ApplyRequest, ApplyResult, CardEvent, CardEventOutcome, CatalogChangeRequest, Proposal, ProposalLine } from "./types";
 
 /**
  * Client-side state of a proposal card (spec §5.1) — pure functions, no React, no browser globals.
@@ -168,12 +168,51 @@ export function applyReplacements(cards: StoredCard[], incoming: Proposal[]): St
   );
 }
 
+/**
+ * The authoritative outcome of an applied card, or null when it is unknown (catalog cards have no
+ * entity; results stored before this fix have no name/id).
+ */
+function outcomeOf(p: Proposal, result: ApplyResult | null): CardEventOutcome | null {
+  if (!result?.name || !result.entityId) return null;
+  switch (p.kind) {
+    case "new_list":
+      return { phrase: "als Liste", name: result.name, id: result.entityId };
+    case "add_entries":
+      // Entries went INTO an existing list; the list's own name is what the model can look up.
+      return { phrase: "in Liste", name: result.name, id: result.entityId };
+    case "recipe":
+      // The project's own word („Rezept“ / „Set“).
+      return { phrase: `als ${p.label}`, name: result.name, id: result.entityId };
+    case "catalog":
+      return null;
+  }
+}
+
+/**
+ * The stored cards of ONE assistant turn: each proposal in its initial state, with in-turn
+ * replacements already resolved (a card whose id a LATER card of the same turn names in `replaces`
+ * is „ersetzt“). applyReplacements on the EARLIER bubbles alone would miss this case, because the
+ * replaced card is not in them yet; without it both cards stay open and can both be applied.
+ */
+export function cardsForTurn(proposals: Proposal[]): StoredCard[] {
+  return applyReplacements(
+    proposals.map((proposal) => ({ proposal, state: initialCardState(proposal) })),
+    proposals,
+  );
+}
+
 /** Outcomes the model has not been told about yet (it learns them with the next user message). */
 export function unreportedEvents(cards: StoredCard[]): CardEvent[] {
   const events: CardEvent[] = [];
   for (const { proposal, state } of cards) {
     if ((state.status === "applied" || state.status === "discarded") && !state.reported) {
-      events.push({ proposalId: proposal.id, status: state.status, title: cardTitle(proposal) });
+      const event: CardEvent = { proposalId: proposal.id, status: state.status, title: cardTitle(proposal) };
+      // The title is the HISTORICAL proposal text (the user may have renamed the card since). For an
+      // applied card the model also gets what was actually persisted, so it can find the entity by
+      // its real name and id. Old stored results lack both fields and simply report no outcome.
+      const outcome = state.status === "applied" ? outcomeOf(proposal, state.result) : null;
+      if (outcome) event.outcome = outcome;
+      events.push(event);
     }
   }
   return events;
@@ -329,6 +368,10 @@ export function sanitizeCards(raw: unknown): StoredCard[] | undefined {
         ? {
             href: s.result.href as string | null,
             linkLabel: typeof s.result.linkLabel === "string" ? s.result.linkLabel : null,
+            // Absent in results stored by older builds (the device store stays v1): only keep
+            // well-typed values, and leave the keys out otherwise.
+            ...(typeof s.result.name === "string" ? { name: s.result.name } : {}),
+            ...(typeof s.result.entityId === "string" ? { entityId: s.result.entityId } : {}),
           }
         : null;
     cards.push({

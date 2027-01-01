@@ -141,7 +141,9 @@ async function applyNewList(
     if (created) await db.list.delete({ where: { id: list.id } }).catch(() => undefined);
     throw error;
   }
-  return { href: `/lists/${list.id}`, linkLabel: "Liste öffnen" };
+  // `list.name` is what is STORED (a replayed list keeps its name), so it is authoritative even
+  // when the user renamed the card; the model is told this name, not the proposal's (Slice 24 fix).
+  return { href: `/lists/${list.id}`, linkLabel: "Liste öffnen", name: list.name, entityId: list.id };
 }
 
 /** Applies an add_entries card to an existing open list of this project. */
@@ -163,7 +165,7 @@ async function applyAddEntries(
   }
   if (list.status === "completed") throw new ApiError(409, "Die Liste ist bereits abgeschlossen");
   await addEntries(db, list, request.entries, await loadCatalogIndex(db, ctx.projectId));
-  return { href: `/lists/${list.id}`, linkLabel: "Liste öffnen" };
+  return { href: `/lists/${list.id}`, linkLabel: "Liste öffnen", name: list.name, entityId: list.id };
 }
 
 /** Applies a recipe card: the recipe, then its lines (an upsert per article, so replay-safe). */
@@ -179,10 +181,14 @@ async function applyRecipe(
   const existing = await db.recipe.findUnique({ where: { id: request.recipeId } });
   if (existing && existing.projectId !== ctx.projectId) throw new ApiError(409, WRONG_PROJECT);
   let created = !existing;
+  // The name the recipe is stored under: a replay keeps the stored one, a fresh create uses the
+  // request's (createRecipe trims it, so re-read after creating).
+  let persistedName = existing ? existing.name : request.name;
   // createRecipe throws its own 409 when the NAME is taken; the card shows that message.
   if (!existing) {
     try {
-      await createRecipe(db, { projectId: ctx.projectId, name: request.name, id: request.recipeId }, labels);
+      const made = await createRecipe(db, { projectId: ctx.projectId, name: request.name, id: request.recipeId }, labels);
+      persistedName = made.name;
     } catch (error) {
       // CHECK-THEN-CREATE RACE (spec §5.2): createRecipe maps the unique-constraint error (P2002)
       // to its „name taken“ 409, so the error alone cannot tell a lost race from a real name clash.
@@ -192,6 +198,7 @@ async function applyRecipe(
       if (!winner) throw error;
       if (winner.projectId !== ctx.projectId) throw new ApiError(409, WRONG_PROJECT);
       created = false;
+      persistedName = winner.name;
     }
   }
 
@@ -222,7 +229,12 @@ async function applyRecipe(
     if (created) await db.recipe.delete({ where: { id: request.recipeId } }).catch(() => undefined);
     throw error;
   }
-  return { href: `/projects/${ctx.projectId}/rezepte/${request.recipeId}`, linkLabel: `${labels.singular} öffnen` };
+  return {
+    href: `/projects/${ctx.projectId}/rezepte/${request.recipeId}`,
+    linkLabel: `${labels.singular} öffnen`,
+    name: persistedName,
+    entityId: request.recipeId,
+  };
 }
 
 /** Does an article with this id exist in this project? (project-scoped: a foreign id is „missing“) */

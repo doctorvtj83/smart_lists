@@ -19,7 +19,7 @@ import { MAX_CARD_EVENTS } from "@/lib/agent/config";
 import type { ChatMessage } from "@/lib/agent/llm/types";
 import {
   applyReplacements,
-  initialCardState,
+  cardsForTurn,
   markReported,
   toApplyRequest,
   unreportedEvents,
@@ -231,7 +231,7 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
             role: "assistant",
             text: body.reply,
             ...(proposals.length > 0
-              ? { cards: proposals.map((proposal) => ({ proposal, state: initialCardState(proposal) })) }
+              ? { cards: cardsForTurn(proposals) }
               : {}),
           },
         ];
@@ -289,7 +289,13 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
       });
       const body = (await response.json().catch(() => null)) as (Partial<ApplyResult> & { error?: string }) | null;
       if (response.ok) {
-        result = { href: body?.href ?? null, linkLabel: body?.linkLabel ?? null };
+        result = {
+          href: body?.href ?? null,
+          linkLabel: body?.linkLabel ?? null,
+          // The persisted name and id travel to the model with the next card event (Slice 24 fix).
+          ...(typeof body?.name === "string" ? { name: body.name } : {}),
+          ...(typeof body?.entityId === "string" ? { entityId: body.entityId } : {}),
+        };
       } else {
         error = body?.error ?? APPLY_FALLBACK_ERROR;
       }

@@ -21,6 +21,14 @@ describe("SYSTEM_PROMPT", () => {
     expect(SYSTEM_PROMPT).toContain("never change anything yourself");
   });
 
+  // Owner UAT: the English word „apply“ leaked into a German reply. The prompt pins the German UI
+  // vocabulary and forbids the English verbs in user-facing text.
+  it("pins the German card vocabulary and forbids English apply/discard", () => {
+    for (const phrase of ["„Übernehmen“", "„übernehmen“", "„verwerfen“", 'Never write the English words "apply" or "discard"']) {
+      expect(SYSTEM_PROMPT).toContain(phrase);
+    }
+  });
+
   it("names get_project_overview as the source of today's date", () => {
     expect(SYSTEM_PROMPT).toMatch(/get_project_overview[^.]*today/);
   });
@@ -36,6 +44,16 @@ describe("SYSTEM_PROMPT", () => {
   it("points duplicate articles to the in-app merge instead of manual workarounds", () => {
     // The owner UAT showed the model suggesting "re-add everywhere, then delete" for a duplicate.
     expect(SYSTEM_PROMPT).toContain("Zusammenführen mit…");
+  });
+
+  // Owner UAT 2027-01-01: "bundle everything in ONE call" made the model prepare ~20 merges at once
+  // and run out of output tokens. Cards are small batches; the rest is offered afterwards.
+  it("limits catalog cards to 5 changes and offers the remaining ones as a next batch", () => {
+    expect(SYSTEM_PROMPT).not.toContain("bundled into ONE call");
+    expect(SYSTEM_PROMPT).toContain("at most 5 changes per card");
+    expect(SYSTEM_PROMPT).toContain("clearest ones first");
+    expect(SYSTEM_PROMPT).toContain("how many remain");
+    expect(SYSTEM_PROMPT).toContain("next batch");
   });
 
   it("carries no per-request data, so it stays identical for every turn", () => {

@@ -4,7 +4,7 @@ import { MAX_ITEM_NAME_LENGTH } from "@/lib/catalog/catalog";
 import { MAX_TEXT_FIELD_LENGTH } from "@/lib/lists/operations";
 import { ApiError } from "@/lib/http/errors";
 import { recipeLabels } from "@/lib/recipes/labels";
-import { MAX_CATALOG_CHANGES } from "../config";
+import { MAX_CATALOG_CHANGES_PER_CARD } from "../config";
 import { resolveCatalogChanges } from "../proposals/resolve";
 import type { CatalogChangeRequest, Proposal } from "../proposals/types";
 import { expectObject, requiredString, requiredUuid } from "./args";
@@ -89,13 +89,13 @@ export const proposeCatalogChangesTool: AgentTool<CatalogArgs, CatalogToolResult
   definition: {
     name: "propose_catalog_changes",
     description:
-      "Proposes corrections of EXISTING catalog articles (fixing a misspelling, changing default unit or category, merging duplicates) as ONE card the user confirms with „Übernehmen“. Bundle all corrections into a single call. Use it only when you are confident, and keep it separate from what the user actually asked for. If the correct spelling already exists as an article, propose a merge. Nothing is written by this call.",
+      "Proposes corrections of EXISTING catalog articles (fixing a misspelling, changing default unit or category, merging duplicates) as ONE card the user confirms with „Übernehmen“. Propose at most 5 changes per call, the clearest ones first; if more are needed, say how many remain and offer the next batch after the user has answered. Use it only when you are confident, and keep it separate from what the user actually asked for. If the correct spelling already exists as an article, propose a merge. Nothing is written by this call.",
     parameters: {
       type: "object",
       properties: {
         changes: {
           type: "array",
-          description: `1 to ${MAX_CATALOG_CHANGES} changes. Article ids come from search_catalog or get_catalog.`,
+          description: `1 to ${MAX_CATALOG_CHANGES_PER_CARD} changes. Article ids come from search_catalog or get_catalog.`,
           items: {
             type: "object",
             properties: {
@@ -124,8 +124,11 @@ export const proposeCatalogChangesTool: AgentTool<CatalogArgs, CatalogToolResult
     const obj = expectObject(raw);
     if (!Array.isArray(obj.changes)) throw new ToolArgumentError("changes must be an array");
     if (obj.changes.length < 1) throw new ToolArgumentError("changes must contain at least 1 item");
-    if (obj.changes.length > MAX_CATALOG_CHANGES) {
-      throw new ToolArgumentError(`changes must contain at most ${MAX_CATALOG_CHANGES} items`);
+    if (obj.changes.length > MAX_CATALOG_CHANGES_PER_CARD) {
+      // German and correctable: the model reads this and retries with a smaller first batch.
+      throw new ToolArgumentError(
+        `Eine Karte darf höchstens ${MAX_CATALOG_CHANGES_PER_CARD} Änderungen enthalten. Teile die Änderungen in Stapel (Batches) von höchstens ${MAX_CATALOG_CHANGES_PER_CARD}, schlage zuerst die eindeutigsten vor und biete die restlichen danach an.`,
+      );
     }
     return { changes: obj.changes.map(parseChange), replaces: optionalReplaces(obj) };
   },
