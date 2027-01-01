@@ -1,0 +1,83 @@
+/* The photo button and thumbnail of the composer (Slice 25). Tokens only; no edits to Composer.module.css. */
+
+/* Wrapper: positions the error message relative to the button; one flex item of the composer bar. */
+.wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+/* A 44px circle, pinned in PhotoButton.test.tsx (it is not in src/test/touch-targets.test.ts because
+   it is 44px by its own size). The negative left margin pulls it into the composer's 14px left
+   padding, so the bar needs no change. */
+.button {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  height: 44px;
+  margin-left: -8px;
+  padding: 0;
+  color: var(--color-text-secondary);
+  background: none;
+  border: none;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.button:disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
+/* The attached photo: the thumbnail fills the circle, a small X marks it as removable. */
+.thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: var(--radius-pill);
+}
+
+.remove {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--color-on-accent);
+  background: var(--color-text-secondary);
+  border-radius: var(--radius-pill);
+}
+
+/* The file input stays in the DOM (the button clicks it) but is never shown. */
+.input {
+  display: none;
+}
+
+.error {
+  /* Anchored ABOVE the composer bar (bottom: 100% of the wrapper's 44px box plus the bar padding),
+     because the bar is a non-wrapping flex row and an in-flow message would squeeze the text field. */
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: max-content;
+  max-width: 70vw;
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-danger);
+}
+
+/* The in-flight bubble's photo: a capped preview right-aligned like the user's bubble. */
+.preview {
+  align-self: flex-end;
+  max-width: 160px;
+  max-height: 160px;
+  border-radius: var(--radius-card);
+  object-fit: cover;
+}
