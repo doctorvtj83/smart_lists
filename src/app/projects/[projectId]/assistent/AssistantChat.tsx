@@ -17,6 +17,7 @@ import {
 } from "@/lib/agent/history/deviceStore";
 import { MAX_CARD_EVENTS } from "@/lib/agent/config";
 import type { ChatMessage } from "@/lib/agent/llm/types";
+import { photoDisplayText, usePhotoAttachment } from "@/lib/agent/photo/usePhotoAttachment";
 import {
   applyReplacements,
   cardsForTurn,
@@ -28,6 +29,7 @@ import {
 } from "@/lib/agent/proposals/cardState";
 import type { ApplyResult, Proposal } from "@/lib/agent/proposals/types";
 import { Composer } from "./Composer";
+import { PhotoThumbnail } from "./PhotoButton";
 import { ProposalCard } from "./ProposalCard";
 import styles from "./AssistantChat.module.css";
 
@@ -105,6 +107,8 @@ function restore(key: string) {
  */
 export function AssistantChat({ projectId, userId }: AssistantChatProps) {
   const key = agentStorageKey(userId, projectId);
+  // The photo attachment (Slice 25): choose/downscale/attach, and its IndexedDB copy while a turn is in flight.
+  const photo = usePhotoAttachment(userId, projectId);
   const [display, setDisplay] = useState<DisplayMessage[]>([]);
   const [history, setHistory] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -182,7 +186,8 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
    */
   async function send(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || inFlight.current) return;
+    // A photo alone is a message (Slice 25): an empty text is fine when one is attached.
+    if ((!trimmed && !photo.attached) || inFlight.current) return;
     inFlight.current = true;
     const startedIn = generation.current;
 
@@ -198,13 +203,17 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
     setDraft("");
 
     try {
+      // Moves the attached photo into "pending" and saves it to IndexedDB (bounded, never hangs).
+      const image = await photo.beginSend();
+      // *Neuer Chat* during that save: the send is dropped (the finally below leaves the new chat alone).
+      if (generation.current !== startedIn) return;
       const response = await fetch(`/api/projects/${projectId}/agent`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         // `cardEvents` is omitted when empty, so a server without the feature sees the old shape.
         body: JSON.stringify({
           history,
-          message: { text: trimmed },
+          message: { text: trimmed, ...(image ? { image } : {}) },
           ...(events.length > 0 ? { cardEvents: events } : {}),
         }),
       });
@@ -225,7 +234,8 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
         );
         const nextDisplay: DisplayMessage[] = [
           ...settled,
-          { id: crypto.randomUUID(), role: "user", text: trimmed },
+          // The bubble shows [Foto] instead of the image: the image is never stored on the device.
+          { id: crypto.randomUUID(), role: "user", text: image ? photoDisplayText(trimmed) : trimmed },
           {
             id: crypto.randomUUID(),
             role: "assistant",
@@ -239,6 +249,8 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
         setHistory(body.history);
         latest.current = { display: nextDisplay, history: body.history, pending: null };
         persist(key, latest.current);
+        // The turn is answered: its photo no longer needs to survive a reload.
+        photo.settle();
       } else if (response.status === 401 || response.redirected) {
         // fetch follows the proxy's redirect to /login silently; `redirected` is how we notice.
         fail(trimmed, SESSION_EXPIRED);
@@ -321,6 +333,8 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
   function fail(text: string, reason: Failure) {
     setDraft(text);
     setFailure(reason);
+    // The photo goes back into the composer too (and stays stored, so a reload can restore it).
+    photo.restoreAfterFailure();
   }
 
   /** *Neuer Chat* confirmed: discard everything on this device. */
@@ -338,6 +352,7 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
     setDraft("");
     setFailure(null);
     setConfirmOpen(false);
+    photo.discard();
   }
 
   const hasConversation = display.length > 0 || pendingText !== null || failure !== null;
@@ -386,7 +401,9 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
         )}
         {pendingText !== null && (
           <>
-            <p className={styles.user}>{pendingText}</p>
+            {photo.pendingThumbnail && <PhotoThumbnail src={photo.pendingThumbnail} />}
+            {/* A photo-only message has an empty text: no empty bubble. */}
+            {pendingText && <p className={styles.user}>{pendingText}</p>}
             <p role="status" className={styles.thinking}>
               denkt nach…
             </p>
@@ -414,7 +431,7 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
       </main>
 
       <div className={styles.composerBar}>
-        <Composer value={draft} onChange={setDraft} onSend={() => send(draft)} disabled={pendingText !== null} />
+        <Composer value={draft} onChange={setDraft} onSend={() => send(draft)} disabled={pendingText !== null} photo={photo.slot} />
       </div>
 
       <ConfirmSheet
