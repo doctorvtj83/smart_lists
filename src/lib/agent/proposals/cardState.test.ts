@@ -186,3 +186,40 @@ describe("sanitizeCards", () => {
     });
   });
 });
+
+describe("sanitizeCards — nested content ProposalCard reads", () => {
+  /** Wraps a (possibly broken) proposal with a valid state, the way damaged storage would hold it. */
+  const wrap = (proposal: unknown) => ({ proposal, state: initialCardState(newList) });
+  const ok = wrap(catalog);
+
+  it.each([
+    ["a null recipe of a new list", { ...newList, recipes: [null] }],
+    ["a recipe without a name", { ...newList, recipes: [{ recipeId: "r", count: 1 }] }],
+    ["a recipe with a non-numeric count", { ...newList, recipes: [{ recipeId: "r", name: "x", count: "2" }] }],
+    ["a similar badge without a name", { ...newList, lines: [{ ...line("a"), badge: { kind: "similar", catalogItemId: "c" } }] }],
+    ["a similar badge without a catalog id", { ...newList, lines: [{ ...line("a"), badge: { kind: "similar", name: "Quark" } }] }],
+    ["a null line", { ...newList, lines: [null] }],
+    ["a line with a string quantity", { ...newList, lines: [{ ...line("a"), quantity: "2" }] }],
+    ["a line with a numeric unit", { ...newList, lines: [{ ...line("a"), unit: 5 }] }],
+    ["a new list without a name", { ...newList, name: undefined }],
+    ["an add_entries card without a list name", { id: "p", replaces: null, kind: "add_entries", listId: "l", lines: [] }],
+    ["a recipe card without a label", { id: "p", replaces: null, kind: "recipe", recipeId: "r", name: "n", nameTaken: false, lines: [] }],
+    ["a catalog card without recipe labels", { ...catalog, recipeLabelSingular: undefined }],
+    ["a null catalog change", { ...catalog, changes: [null] }],
+    ["a rename without numbers", { ...catalog, changes: [{ id: "k", kind: "rename", catalogItemId: "c", fromName: "a", newName: "b" }] }],
+    ["a merge without names", { ...catalog, changes: [{ id: "k", kind: "merge", fromId: "a", intoId: "b", lists: 0, recipes: 0, favorite: false }] }],
+    ["an update_defaults with a numeric unit", { ...catalog, changes: [{ id: "k", kind: "update_defaults", catalogItemId: "c", name: "M", unit: 3 }] }],
+    ["an unknown change kind", { ...catalog, changes: [{ id: "k", kind: "explode" }] }],
+  ])("drops a card with %s but keeps its valid sibling", (_label, proposal) => {
+    const out = sanitizeCards([wrap(proposal), ok]);
+    expect(out).toHaveLength(1);
+    expect(out?.[0].proposal.id).toBe("p2");
+  });
+
+  it("keeps a fully valid card of every kind", () => {
+    const recipe: Proposal = { id: "p3", replaces: "p1", kind: "recipe", recipeId: "r", name: "n", label: "Set", nameTaken: true, lines: [line("a", { quantity: 1, unit: "l" })] };
+    const add: Proposal = { id: "p4", replaces: null, kind: "add_entries", listId: "l", listName: "X", lines: [] };
+    expect(sanitizeCards([wrap(newList), wrap(catalog), wrap(recipe), wrap(add)])).toHaveLength(4);
+  });
+});
+

@@ -159,4 +159,18 @@ describe("deviceStore", () => {
     expect(loaded?.display[1]).toEqual({ id: "m2", role: "assistant", text: "Kaputt" });
     expect(loaded?.display[2]).toEqual({ id: "m3", role: "user", text: "Ohne Karten" });
   });
+
+  it("drops a card with damaged NESTED content but keeps the bubble and its good card", () => {
+    const base = { replaces: null, listId: "l1", listName: "Einkauf" };
+    const line = { id: "a", name: "Milch", catalogItemId: null, quantity: null, unit: null, category: null };
+    const state = { status: "open", disabled: [], switched: [], name: null, result: null, error: null, reported: false };
+    const good = { proposal: { ...base, id: "ok", kind: "add_entries", lines: [{ ...line, badge: { kind: "new" } }] }, state };
+    const brokenBadge = { proposal: { ...base, id: "b1", kind: "add_entries", lines: [{ ...line, badge: { kind: "similar" } }] }, state };
+    const brokenRecipes = { proposal: { ...base, id: "b2", kind: "new_list", name: "X", lines: [], recipes: [null] }, state };
+    const s = new MemoryStorage();
+    s.setItem(k, JSON.stringify({ ...conv, savedAt: 0, display: [{ id: "m1", role: "assistant", text: "Hi", cards: [brokenBadge, good, brokenRecipes] }] }));
+    const loaded = loadConversation(s, k, 0);
+    expect(loaded?.display).toHaveLength(1);
+    expect(loaded?.display[0].cards?.map((c) => c.proposal.id)).toEqual(["ok"]);
+  });
 });

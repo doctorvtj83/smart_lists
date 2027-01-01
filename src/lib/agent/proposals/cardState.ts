@@ -194,28 +194,116 @@ function stringArray(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
-/** Minimal structural check of one proposal line: enough for the card to render without throwing. */
-function isLine(v: unknown): boolean {
-  return (
-    isRecord(v) &&
-    typeof v.id === "string" &&
-    typeof v.name === "string" &&
-    isRecord(v.badge) &&
-    (v.badge.kind === "existing" || v.badge.kind === "new" || v.badge.kind === "similar")
-  );
+/** string | null — the shape of every optional text field (unit, category, catalog id). */
+function isStringOrNull(v: unknown): boolean {
+  return v === null || typeof v === "string";
 }
 
-/** Minimal structural check of a proposal: id, kind and the arrays that kind renders. */
-function isProposal(v: unknown): v is Proposal {
+/** string | null | undefined — a catalog default change where `undefined` means „leave as is". */
+function isOptionalStringOrNull(v: unknown): boolean {
+  return v === undefined || isStringOrNull(v);
+}
+
+/** A finite number (NaN/Infinity cannot come out of JSON, but a hand-edited entry is not JSON-checked). */
+function isNumber(v: unknown): boolean {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+/**
+ * Deep check of one proposal line: EVERY field ProposalCard or toApplyRequest reads, including the
+ * badge's own payload. A „similar" badge without a name would render „ähnlich: undefined" and
+ * send a nameless article to the server, so it is malformed, not merely incomplete.
+ */
+function isLine(v: unknown): boolean {
+  if (!isRecord(v) || typeof v.id !== "string" || typeof v.name !== "string") return false;
+  if (!isStringOrNull(v.catalogItemId) || !isStringOrNull(v.unit) || !isStringOrNull(v.category)) return false;
+  if (v.quantity !== null && !isNumber(v.quantity)) return false;
+  if (!isRecord(v.badge)) return false;
+  switch (v.badge.kind) {
+    case "existing":
+    case "new":
+      return true;
+    case "similar":
+      return typeof v.badge.catalogItemId === "string" && typeof v.badge.name === "string";
+    default:
+      return false;
+  }
+}
+
+/** Deep check of one catalog change: the fields describeCatalogChange and toApplyRequest read. */
+function isCatalogChange(v: unknown): boolean {
   if (!isRecord(v) || typeof v.id !== "string") return false;
   switch (v.kind) {
+    case "rename":
+      return (
+        typeof v.catalogItemId === "string" &&
+        typeof v.fromName === "string" &&
+        typeof v.newName === "string" &&
+        isNumber(v.lists) &&
+        isNumber(v.recipes)
+      );
+    case "update_defaults":
+      return (
+        typeof v.catalogItemId === "string" &&
+        typeof v.name === "string" &&
+        isOptionalStringOrNull(v.unit) &&
+        isOptionalStringOrNull(v.category)
+      );
+    case "merge":
+      return (
+        typeof v.fromId === "string" &&
+        typeof v.fromName === "string" &&
+        typeof v.intoId === "string" &&
+        typeof v.intoName === "string" &&
+        isNumber(v.lists) &&
+        isNumber(v.recipes) &&
+        typeof v.favorite === "boolean"
+      );
+    default:
+      return false;
+  }
+}
+
+/** Deep check of a new list's attached recipe: shown as „{name} ×{count}" and sent as id + count. */
+function isListRecipe(v: unknown): boolean {
+  return isRecord(v) && typeof v.recipeId === "string" && typeof v.name === "string" && isNumber(v.count);
+}
+
+/**
+ * Deep structural check of a whole proposal: everything ProposalCard and toApplyRequest dereference,
+ * per kind. Why deep: a card that passes a shallow check but holds `recipes: [null]` would throw
+ * during render and take the whole chat down on every reload. Anything not provably safe is
+ * rejected, so the caller drops the CARD and keeps the bubble.
+ */
+function isProposal(v: unknown): v is Proposal {
+  if (!isRecord(v) || typeof v.id !== "string" || !isStringOrNull(v.replaces)) return false;
+  const lines = Array.isArray(v.lines) && v.lines.every(isLine);
+  switch (v.kind) {
     case "new_list":
-      return Array.isArray(v.lines) && v.lines.every(isLine) && Array.isArray(v.recipes);
+      return (
+        typeof v.listId === "string" &&
+        typeof v.name === "string" &&
+        lines &&
+        Array.isArray(v.recipes) &&
+        v.recipes.every(isListRecipe)
+      );
     case "add_entries":
+      return typeof v.listId === "string" && typeof v.listName === "string" && lines;
     case "recipe":
-      return Array.isArray(v.lines) && v.lines.every(isLine);
+      return (
+        typeof v.recipeId === "string" &&
+        typeof v.name === "string" &&
+        typeof v.label === "string" &&
+        typeof v.nameTaken === "boolean" &&
+        lines
+      );
     case "catalog":
-      return Array.isArray(v.changes) && v.changes.every((c) => isRecord(c) && typeof c.id === "string");
+      return (
+        typeof v.recipeLabelSingular === "string" &&
+        typeof v.recipeLabelPlural === "string" &&
+        Array.isArray(v.changes) &&
+        v.changes.every(isCatalogChange)
+      );
     default:
       return false;
   }

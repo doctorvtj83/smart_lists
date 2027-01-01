@@ -90,6 +90,9 @@ const CONTROLS: Array<{ file: string; selector: string }> = [
   { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".lineToggle" },
   { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".similar" },
   { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".action" },
+  // The applied card's result link and the name's InlineEdit resting button (widened locally).
+  { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".resultLink" },
+  { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".name button" },
 ];
 
 describe("touch targets", () => {

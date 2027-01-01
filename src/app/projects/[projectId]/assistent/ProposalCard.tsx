@@ -74,7 +74,8 @@ export function ProposalCard({ card, onChange, onApply }: ProposalCardProps) {
       <li key={line.id} className={styles.line} data-off={off ? "true" : undefined}>
         {editable ? (
           <span className={styles.lineToggle}>
-            <Toggle checked={!off} onChange={() => onChange(toggleLine(s, line.id))} label={line.name} />
+            {/* The accessible name follows what the line NOW says (the switched-to article). */}
+            <Toggle checked={!off} onChange={() => onChange(toggleLine(s, line.id))} label={shownName} />
           </span>
         ) : null}
         <span className={styles.lineText}>
@@ -175,9 +176,9 @@ export function ProposalCard({ card, onChange, onApply }: ProposalCardProps) {
         </div>
       ) : null}
 
-      {s.status === "applying" ? <p className={styles.status}>wird übernommen…</p> : null}
+      {s.status === "applying" ? <p role="status" className={styles.status}>wird übernommen…</p> : null}
       {s.status === "applied" ? (
-        <p className={styles.status}>
+        <p role="status" className={styles.status}>
           <span className={styles.done}>
             <Icon icon={Check} size={15} /> Übernommen
           </span>
@@ -188,8 +189,8 @@ export function ProposalCard({ card, onChange, onApply }: ProposalCardProps) {
           ) : null}
         </p>
       ) : null}
-      {s.status === "discarded" ? <p className={styles.status}>Verworfen</p> : null}
-      {s.status === "replaced" ? <p className={styles.status}>ersetzt</p> : null}
+      {s.status === "discarded" ? <p role="status" className={styles.status}>Verworfen</p> : null}
+      {s.status === "replaced" ? <p role="status" className={styles.status}>ersetzt</p> : null}
 
       {/* The card stays usable after an error: the user can retry or adjust. */}
       {s.error ? (

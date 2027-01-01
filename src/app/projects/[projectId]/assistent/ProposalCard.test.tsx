@@ -151,4 +151,20 @@ describe("ProposalCard", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onChange.mock.calls[0][0].name).toBe("Samstag");
   });
+
+  it("labels the toggle with the switched-to article after the switch", () => {
+    setup(cardOf(newList, { switched: ["i2"] }));
+    expect(screen.getByRole("switch", { name: "Quark" })).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "Quack" })).toBeNull();
+  });
+
+  it.each([
+    ["applying", "wird übernommen…"],
+    ["applied", "Übernommen"],
+    ["discarded", "Verworfen"],
+    ["replaced", "ersetzt"],
+  ] as const)("announces the %s status through role=status", (status, text) => {
+    setup(cardOf(newList, { status }));
+    expect(screen.getByRole("status").textContent).toContain(text);
+  });
 });

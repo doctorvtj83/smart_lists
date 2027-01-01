@@ -23,6 +23,16 @@
   margin-bottom: 4px;
 }
 
+/*
+ * InlineEdit's resting button lives in src/components/ui (not editable here), so its tap target is
+ * widened from the outside: same element, 44px floor, text stays vertically centred.
+ */
+.name button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .lines {
   list-style: none;
   margin: 0;
@@ -78,7 +88,12 @@
 /* The „ähnlich: X" badge-as-button: looks like a Badge, but centres a ≥44px hit area on itself. */
 .similar {
   position: relative;
-  flex: none;
+  /* May shrink and wrap, so a long article name stays inside the bubble instead of overflowing it. */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
   border: 0;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
@@ -140,6 +155,10 @@
 }
 
 .resultLink {
+  /* 44px floor: the link is the card's only way forward after applying. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--color-accent-dark);
   font-weight: 700;
   text-decoration: none;
