@@ -231,40 +231,85 @@ async function articleExists(db: PrismaClient, projectId: string, id: string): P
 }
 
 /**
- * Is `id` missing BECAUSE an earlier attempt of THIS card already consumed it?
+ * RULING — when may a MISSING article count as „already applied“ on a whole-card retry?
  *
- * Why: a card is retried as a whole (double tap, dropped connection), and later changes of the same
- * card can delete the target of earlier ones: `update_defaults(A)` then `merge(A → B)`, or a chain
- * `merge(A → B)`, `merge(B → C)`. On the retry A (and B) are gone, and „Artikel nicht gefunden“
- * would make a card that DID succeed look broken forever. So a missing id counts as done only when
- * the card itself explains it: some change of the card merges it into a survivor that exists (or
- * that is itself explained, recursively), or renames it onto the name of an article that exists
- * (a rename onto an existing name is a merge, see applyCatalogChange). An id that nothing in the
- * card explains — a made-up or foreign one — stays a 404. `seen` guards against cyclic cards.
+ * The guarantee (spec §5.2): a double tap or a retry after a dropped connection changes nothing and
+ * does not turn a card that DID succeed into an error. A merge leaves no tombstone, so the state
+ * alone cannot tell „merged away by my own earlier attempt“ from „never existed“ — and it must not
+ * try: every lookup here is scoped to THIS project, so an id that lives in another project is
+ * absent, exactly like a never-existing one. No unscoped read exists, hence no answer can reveal
+ * whether an id exists elsewhere (no cross-project existence oracle), and a foreign row is never
+ * read or written.
+ *
+ * A source id that is missing from this project counts as applied only when the CARD itself
+ * accounts for it, i.e. a step of this card at position `from` or later removes it:
+ *  - merge(id → T): T exists here, or T is itself accounted for by a later step (chain A→B, B→C);
+ *  - rename(id → name): a rename onto an existing name IS a merge (open decision 4) and is analysed
+ *    as one: the article with that name exists here. If it does not, the destination article may
+ *    have been consumed by a LATER step of this card (it was merged away, or renamed: „Quark“ was
+ *    B, and B is now „Quarg“ or gone). Evidence is then a later step — a merge or a rename — that
+ *    is itself demonstrably done: its missing source is accounted for (recursively), or (rename
+ *    only) its source exists and already carries the new name.
+ * Later steps are evidence only through steps of this card; nothing outside the card is consulted.
+ * Positions strictly increase in every recursion, so the analysis terminates on any card.
+ *
+ * KNOWN LIMIT, accepted on purpose (owner decision 5): a never-existing or foreign id whose
+ * destination exists, or is explained by such a later step, looks exactly like a finished replay.
+ * It is accepted: nothing is written, and the user's intent („this name exists, this duplicate is
+ * gone“) already holds. Everything else — an unexplained id, a destination that does not exist and
+ * is not consumed by the card — stays a 404.
  */
-async function consumedByCard(
+async function isAccountedFor(
   db: PrismaClient,
   projectId: string,
   changes: CatalogChangeRequest[],
   id: string,
-  seen: Set<string> = new Set(),
+  from: number,
 ): Promise<boolean> {
-  if (seen.has(id)) return false;
-  seen.add(id);
-  for (const change of changes) {
-    if (change.kind === "merge" && change.fromId === id) {
-      if (await articleExists(db, projectId, change.intoId)) return true;
-      if (await consumedByCard(db, projectId, changes, change.intoId, seen)) return true;
+  // An article that still exists here is not „missing“: nothing to account for.
+  if (await articleExists(db, projectId, id)) return false;
+  for (let j = from; j < changes.length; j += 1) {
+    const step = changes[j];
+    if (step.kind === "merge" && step.fromId === id) {
+      if (await articleExists(db, projectId, step.intoId)) return true;
+      if (await isAccountedFor(db, projectId, changes, step.intoId, j + 1)) return true;
     }
-    if (change.kind === "rename" && change.catalogItemId === id) {
-      const survivor = await db.catalogItem.findUnique({
-        where: { projectId_normalizedName: { projectId, normalizedName: normalizeName(change.newName) } },
+    if (step.kind === "rename" && step.catalogItemId === id) {
+      const destination = await db.catalogItem.findUnique({
+        where: { projectId_normalizedName: { projectId, normalizedName: normalizeName(step.newName) } },
         select: { id: true },
       });
-      if (survivor) return true;
+      if (destination) return true;
+      // The destination article may have been consumed by a later step of this card.
+      for (let k = j + 1; k < changes.length; k += 1) {
+        if (await laterStepIsDone(db, projectId, changes, k)) return true;
+      }
     }
   }
   return false;
+}
+
+/**
+ * Is the step at `k` demonstrably done already? Used as evidence that it consumed an article an
+ * earlier step pointed at by NAME. Merge/rename with a missing source: that source is accounted
+ * for. Rename with an existing source: the source already carries the new name.
+ */
+async function laterStepIsDone(
+  db: PrismaClient,
+  projectId: string,
+  changes: CatalogChangeRequest[],
+  k: number,
+): Promise<boolean> {
+  const step = changes[k];
+  if (step.kind === "update_defaults") return false;
+  const sourceId = step.kind === "merge" ? step.fromId : step.catalogItemId;
+  if (await isAccountedFor(db, projectId, changes, sourceId, k)) return true;
+  if (step.kind !== "rename") return false;
+  const source = await db.catalogItem.findFirst({
+    where: { id: sourceId, projectId },
+    select: { normalizedName: true },
+  });
+  return source !== null && source.normalizedName === normalizeName(step.newName);
 }
 
 /** Applies ONE catalog change against the article's CURRENT state (other members may have edited it). */
@@ -274,12 +319,14 @@ async function applyCatalogChange(
   change: CatalogChangeRequest,
   index: CatalogIndex,
   all: CatalogChangeRequest[],
+  position: number,
 ): Promise<void> {
   if (change.kind === "merge") {
     const from = await articleExists(db, ctx.projectId, change.fromId);
     // Open decision 5: the duplicate is gone but its survivor is (or was consumed by a later
     // merge of this card) → an earlier attempt already merged them; the replay must succeed.
-    if (!from && (await consumedByCard(db, ctx.projectId, all, change.fromId))) return;
+    // A foreign id is NOT a replay (see isAccountedFor) and falls through to the 404.
+    if (!from && (await isAccountedFor(db, ctx.projectId, all, change.fromId, position))) return;
     await mergeCatalogArticles(db, { projectId: ctx.projectId, fromId: change.fromId, intoId: change.intoId });
     return;
   }
@@ -287,7 +334,7 @@ async function applyCatalogChange(
   const current = await db.catalogItem.findFirst({ where: { id: change.catalogItemId, projectId: ctx.projectId } });
   if (!current) {
     // Already consumed by this card on an earlier attempt → success; otherwise the real 404.
-    if (await consumedByCard(db, ctx.projectId, all, change.catalogItemId)) return;
+    if (await isAccountedFor(db, ctx.projectId, all, change.catalogItemId, position)) return;
     throw new ApiError(404, "Artikel nicht gefunden");
   }
 
@@ -338,8 +385,8 @@ async function applyCatalog(
   const index = await loadCatalogIndex(db, ctx.projectId);
   // Sequential: a later change may depend on an earlier one (rename, then merge into it). Each
   // change is idempotent, so a retry replays the finished ones and continues at the failed one.
-  for (const change of request.changes) {
-    await applyCatalogChange(db, ctx, change, index, request.changes);
+  for (const [position, change] of request.changes.entries()) {
+    await applyCatalogChange(db, ctx, change, index, request.changes, position);
   }
   return { href: null, linkLabel: null };
 }
