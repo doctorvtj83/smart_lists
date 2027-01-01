@@ -10,8 +10,8 @@ lines off, corrects a name, or taps a „ähnlich: X" chip, and then presses *Ü
 (`createList`, `applyOperation(add_item)`, `applyRecipesToList`, `createRecipe`/`addRecipeItem`,
 `updateCatalogArticle`, `mergeCatalogArticles`). The slice also closes the five Slice 23 carry-overs.
 
-The slice goal is met. The implementation is split over six stacked PRs (#26–#31); the merge order is
-#28, #26, #27, #29, #30, #31. Three caveats are stated honestly:
+The slice goal is met. The implementation is split over six stacked PRs (#26–#31) plus two follow-up fix PRs found in manual testing (#33, #34); the merge order is
+#28, #26, #27, #29, #30, #31, #33, #34. Three caveats are stated honestly:
 
 - **A known, accepted limit in the apply retry rule.** A merge leaves no tombstone, so the server cannot
   tell "this article was merged away by my own earlier attempt" from "this id never existed". A source id
@@ -133,3 +133,20 @@ It connects forward as follows:
 - **Slice 26 (voice input):** only changes the composer; cards are unaffected.
 - The device store stays `v1`: cards are an optional field on a bubble, and malformed cards are dropped on
   load without losing the bubble.
+
+## 6. Follow-ups found in manual testing (PRs #33 and #34)
+
+- **#33 — three bugs from a real chat.** (1) After the user renamed a new-list card and applied it, the next
+  `[Karten: …]` note still named the original proposal, so the model could not connect the list it saw in the
+  project ("Rewe 02.01.") to the card. `ApplyResult` now returns the persisted `name` and `entityId`, carried through
+  card state into `CardEvent.outcome` (sanitised like the title). (2) Two identical `propose_add_entries` cards
+  appeared for one message; applying both could have doubled quantities, because `applyOperation` merges compatible
+  quantified entries and replay protection only knows ids. The loop now runs identical `propose_*` calls once per turn
+  (tool name plus key-sorted args), and the client resolves `replacesProposalId` among the cards of the same turn.
+  (3) The English word "apply" leaked into a German reply; the prompt now pins „Übernehmen/Verwerfen".
+- **#34 — "Das war zu umfangreich für eine Antwort" on a merge-duplicates request.** The model ran out of output tokens
+  (reasoning counts against `MAX_OUTPUT_TOKENS`) preparing ~20 merges in one call while also refetching the whole
+  catalog. A card now holds at most 5 catalog changes (server-enforced; the apply route still accepts up to 20 so older
+  cards stay applicable), the prompt says "clearest first, say how many remain, offer the next batch", and the
+  truncation reply suggests a smaller step. Not done: raising `MAX_OUTPUT_TOKENS`, and a server-side duplicate finder
+  (the current similarity rule would miss e.g. Apfel/Äpfel).
