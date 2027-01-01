@@ -21,7 +21,7 @@ The slice goal is met. It was built as stacked PRs (#26–#31, plus follow-up fi
 - **Recipe quantities are per batch, not per portion**, because the prompt says "one portion or one batch,
   whichever the recipe defines".
 
-Test state on the consolidated branch (PR #35, final commit): `npm test` 142 files / 1547 tests pass (the UAT below ran earlier, on `polly/s24-chat`, before #33, #34 and the consolidation review fixes);
+Test state on the consolidated branch (PR #35, final commit): `npm test` 142 files / 1554 tests pass (the UAT below ran earlier, on `polly/s24-chat`, before #33, #34 and the consolidation review fixes);
 lint 0 errors (14 inherited warnings in `ListBody.test.tsx`); `tsc --noEmit` exit 0; `npm run build` exit 0.
 No migration is part of this slice.
 
@@ -156,6 +156,6 @@ It connects forward as follows:
   (`MAX_PROPOSAL_RECIPES`). Owner decision on long lists: a card now holds up to **100 items** (`MAX_PROPOSAL_LINES`,
   shared by the tools and the apply route); for more, the model puts the first 100 on the card and adds the rest with a
   follow-up `propose_add_entries` card once the first card is applied (the card-event note then carries the list id).
-  `MAX_APPLY_REQUEST_BYTES` went to 128 KiB so a worst-case card (100 lines, 50 recipes) fits. **Not measured:** the
-  apply route's `maxDuration` is 60 s and a 100-item card means 100 sequential `add_item` calls; this has not been
+  `MAX_APPLY_REQUEST_BYTES` is now 512 KiB (same as `MAX_REQUEST_BYTES`; an abuse guard only): a worst-case legal card (100 lines, 50 recipes) is about 59 KB in ASCII, 139 KB in CJK and 259 KB with JSON-escaped control characters. **Not measured:** the
+  apply route's `maxDuration` is 120 s and a 100-item card means 100 sequential `add_item` calls; this has not been
   timed against Neon.
