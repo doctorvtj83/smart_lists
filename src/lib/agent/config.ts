@@ -111,6 +111,11 @@ export const HISTORY_TRIM_BYTES = 256 * 1024;
 /** A proposal card carries at most this many entries/lines (keeps the card and the apply body small). */
 export const MAX_PROPOSAL_LINES = 50;
 /**
+ * A new-list card attaches at most this many recipes. One constant for BOTH the propose_new_list
+ * tool and the apply-body parser, so valid tool output can never become an unapplicable card.
+ */
+export const MAX_PROPOSAL_RECIPES = 50;
+/**
  * The apply route accepts a catalog card with at most this many changes. Deliberately larger than
  * MAX_CATALOG_CHANGES_PER_CARD: cards created before the per-card cap was lowered (and any card the
  * UI could legitimately have carried) must stay applicable.

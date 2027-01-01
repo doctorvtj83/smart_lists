@@ -81,6 +81,14 @@ describe("hasSomethingToApply", () => {
     expect(hasSomethingToApply(catalog, { ...initialCardState(catalog), disabled: ["k1", "k2", "k3"] })).toBe(false);
     expect(hasSomethingToApply(catalog, { ...initialCardState(catalog), disabled: ["k1"] })).toBe(true);
   });
+  it("is false for a recipe card with every line off (the server refuses an empty recipe)", () => {
+    const r: Proposal = {
+      id: "p5", replaces: null, kind: "recipe", recipeId: "r9", name: "Pasta", label: "Rezept", nameTaken: false,
+      lines: [line("a")],
+    };
+    expect(hasSomethingToApply(r, initialCardState(r))).toBe(true);
+    expect(hasSomethingToApply(r, { ...initialCardState(r), disabled: ["a"] })).toBe(false);
+  });
 });
 
 describe("toApplyRequest", () => {
@@ -275,4 +283,3 @@ describe("sanitizeCards — nested content ProposalCard reads", () => {
     expect(sanitizeCards([wrap(newList), wrap(catalog), wrap(recipe), wrap(add)])).toHaveLength(4);
   });
 });
-

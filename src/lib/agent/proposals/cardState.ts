@@ -67,7 +67,7 @@ export function switchToSimilar(s: CardState, lineId: string): CardState {
 /**
  * Whether „Übernehmen" may be enabled. An entries card or a catalog card with every row switched
  * off would apply nothing (the server answers „Nichts zu übernehmen"), so the button waits.
- * A new list may be created empty and a recipe is its own thing, so they are always applicable.
+ * A new list may be created empty, so it is always applicable. A recipe needs at least one line left.
  */
 export function hasSomethingToApply(p: Proposal, s: CardState): boolean {
   switch (p.kind) {
@@ -75,8 +75,11 @@ export function hasSomethingToApply(p: Proposal, s: CardState): boolean {
       return p.lines.some((l) => !s.disabled.includes(l.id));
     case "catalog":
       return p.changes.some((c) => !s.disabled.includes(c.id));
-    case "new_list":
     case "recipe":
+      // Disabled recipe lines are dropped by toApplyRequest and the server refuses an empty
+      // recipe („Nichts zu übernehmen“), so the button must wait when none is left.
+      return p.lines.some((l) => !s.disabled.includes(l.id));
+    case "new_list":
       return true;
   }
 }

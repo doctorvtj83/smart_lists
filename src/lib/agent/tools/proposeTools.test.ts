@@ -5,7 +5,8 @@ import { proposeAddEntriesTool } from "./proposeAddEntries";
 import { proposeCatalogChangesTool } from "./proposeCatalogChanges";
 import { proposeNewListTool } from "./proposeNewList";
 import { proposeRecipeTool } from "./proposeRecipe";
-import { MAX_CATALOG_CHANGES_PER_CARD } from "../config";
+import { randomUUID } from "node:crypto";
+import { MAX_CATALOG_CHANGES_PER_CARD, MAX_PROPOSAL_RECIPES } from "../config";
 import { ToolArgumentError, type ToolContext } from "./types";
 
 const db = new PrismaClient();
@@ -64,6 +65,12 @@ describe("propose_new_list", () => {
     ["no entries and no recipes", { name: "X", entries: [] }],
   ])("rejects %s", (_label, raw) => {
     expect(() => proposeNewListTool.parseArgs(raw)).toThrow(ToolArgumentError);
+  });
+
+  it("caps recipes at MAX_PROPOSAL_RECIPES (same limit as the apply parser)", () => {
+    const recipes = (n: number) => Array.from({ length: n }, () => ({ recipeId: randomUUID(), count: 1 }));
+    expect(proposeNewListTool.parseArgs({ name: "X", entries: [], recipes: recipes(MAX_PROPOSAL_RECIPES) }).recipes).toHaveLength(50);
+    expect(() => proposeNewListTool.parseArgs({ name: "X", entries: [], recipes: recipes(MAX_PROPOSAL_RECIPES + 1) })).toThrow(ToolArgumentError);
   });
 
   it("rejects recipes while recipes are off", async () => {

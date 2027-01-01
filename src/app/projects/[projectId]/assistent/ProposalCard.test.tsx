@@ -133,6 +133,12 @@ describe("ProposalCard", () => {
     expect((screen.getByRole("button", { name: "Übernehmen" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("disables Übernehmen on a recipe card whose only line is switched off", () => {
+    const recipe: Proposal = { ...base, kind: "recipe", recipeId: "r1", name: "Pasta", label: "Rezept", nameTaken: false, lines: [line("a")] };
+    setup(cardOf(recipe, { disabled: ["a"] }));
+    expect((screen.getByRole("button", { name: "Übernehmen" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("flags a taken recipe name until it is edited", () => {
     const recipe: Proposal = { ...base, kind: "recipe", recipeId: "r1", name: "Pasta", label: "Set", nameTaken: true, lines: [line("a")] };
     const { rerender, onChange } = setup(cardOf(recipe));

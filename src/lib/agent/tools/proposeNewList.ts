@@ -3,6 +3,7 @@ import { MAX_LIST_NAME_LENGTH } from "@/lib/lists/lists";
 import { MAX_RECIPE_COUNT } from "@/lib/recipes/expand";
 import { getRecipeWithItems } from "@/lib/recipes/recipes";
 import { isUuid } from "@/lib/validate";
+import { MAX_PROPOSAL_RECIPES } from "../config";
 import { loadCatalogIndex, resolveLines } from "../proposals/resolve";
 import type { Proposal } from "../proposals/types";
 import { expectObject, requiredString } from "./args";
@@ -83,6 +84,11 @@ export const proposeNewListTool: AgentTool<NewListArgs, ProposalToolResult> = {
     let recipes: NewListArgs["recipes"] = [];
     if (obj.recipes !== undefined && obj.recipes !== null) {
       if (!Array.isArray(obj.recipes)) throw new ToolArgumentError("recipes must be an array");
+      // Same cap as the apply-body parser (shared constant): a card the server would refuse must
+      // never be created. The German message lets the model correct itself and retry.
+      if (obj.recipes.length > MAX_PROPOSAL_RECIPES) {
+        throw new ToolArgumentError(`Zu viele Rezepte: höchstens ${MAX_PROPOSAL_RECIPES} pro Karte.`);
+      }
       recipes = obj.recipes.map((item, i) => {
         const r = (typeof item === "object" && item !== null ? item : {}) as Record<string, unknown>;
         if (typeof r.recipeId !== "string" || !isUuid(r.recipeId)) {
