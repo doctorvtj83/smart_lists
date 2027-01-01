@@ -61,7 +61,7 @@ describe("toolDefinitions", () => {
   });
   it("tells the model that get_list wants the id, never the list's name", () => {
     // The owner UAT showed the model passing a list NAME ("261228") as listId, wasting a round.
-    const getList = toolDefinitions(true).find((tool) => tool.name === "get_list");
+    const getList = toolDefinitions({ recipesEnabled: true }).find((tool) => tool.name === "get_list");
     expect(JSON.stringify(getList?.parameters)).toContain("not the list's name");
   });
 });

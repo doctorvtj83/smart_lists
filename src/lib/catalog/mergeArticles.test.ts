@@ -245,6 +245,9 @@ describe("mergeCatalogArticles — list entries", () => {
       quantity: 0.5,
       unit: "l",
     });
+    // Assert presence at runtime and narrow the nullable operation result before inspecting its row.
+    expect(replay.item).not.toBeNull();
+    if (!replay.item) throw new Error("Expected the replay to resolve to the survivor row");
     expect(replay.item.id).toBe(survivorRow.id);
     expect(replay.item.quantity).toBe(1.5); // unchanged: the replay must not add a second time
     expect(await db.catalogItem.findFirst({ where: { projectId, normalizedName: "quack" } })).toBeNull();

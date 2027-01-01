@@ -10,7 +10,7 @@
 export interface TurnLogEntry {
   projectId: string;
   /** truncated: the final answer hit MAX_OUTPUT_TOKENS — the signal to recalibrate that budget. */
-  outcome: "ok" | "round_limit" | "truncated" | "unavailable";
+  outcome: "ok" | "round_limit" | "truncated" | "unavailable" | "error";
   rounds: number;
   promptTokens: number;
   completionTokens: number;

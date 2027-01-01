@@ -23,8 +23,6 @@ const dateFormatter = new Intl.DateTimeFormat("de-DE", {
   year: "numeric",
 });
 
-// maximumFractionDigits: 3 trims Float noise; useGrouping: false keeps "1000"
-// from becoming "1.000", which would collide with the decimal-comma convention.
 // "en-CA" is not about Canada: it is the one built-in locale whose short date is ISO-ordered
 // (YYYY-MM-DD), which saves hand-assembling the parts. The time zone is pinned like above.
 const isoDateFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -34,6 +32,8 @@ const isoDateFormatter = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
+// maximumFractionDigits: 3 trims Float noise; useGrouping: false keeps "1000"
+// from becoming "1.000", which would collide with the decimal-comma convention.
 const numberFormatter = new Intl.NumberFormat("de-DE", {
   maximumFractionDigits: 3,
   useGrouping: false,

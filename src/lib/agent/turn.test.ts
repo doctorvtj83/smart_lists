@@ -118,3 +118,45 @@ describe("handleAgentTurn", () => {
     }
   });
 });
+
+// Failed turns still consumed successful rounds; their cost must not disappear from calibration.
+describe("failed turn usage", () => {
+  it("logs the partial usage as unavailable when a later round fails", async () => {
+    const llm = new FakeLlm([
+      fakeToolCalls([{ name: "get_catalog", args: {} }], { promptTokens: 100, completionTokens: 10, cachedTokens: 50 }),
+      new LlmUnavailableError(),
+    ]);
+    await expectApiError(handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("x")), 502);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0])).toMatchObject({ outcome: "unavailable", rounds: 1, promptTokens: 100, completionTokens: 10, cachedTokens: 50 });
+  });
+
+  it("logs outcome error with usage when membership is revoked mid-turn", async () => {
+    // Dependency injection simulates another member revoking access after the model has charged us.
+    const llm = { complete: async () => {
+      await db.membership.deleteMany({ where: { projectId, userId: ownerId } });
+      return fakeToolCalls([{ id: "c1", name: "get_catalog", args: {} }], { promptTokens: 100 });
+    } };
+    await expectApiError(handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("x")), 404);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0])).toMatchObject({ outcome: "error", rounds: 1, promptTokens: 100 });
+  });
+
+  it("logs unexpected loop errors with partial usage and preserves the error", async () => {
+    const failure = new Error("unexpected provider failure");
+    const llm = new FakeLlm([
+      fakeToolCalls([{ name: "get_catalog", args: {} }], { promptTokens: 42 }), failure,
+    ]);
+    await expect(handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("x"))).rejects.toBe(failure);
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0])).toMatchObject({ outcome: "error", rounds: 1, promptTokens: 42 });
+  });
+
+  it("does not log validation or initial membership errors before the loop", async () => {
+    const llm = new FakeLlm([]);
+    await expectApiError(handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, "{"), 400);
+    await db.membership.deleteMany({ where: { projectId, userId: ownerId } });
+    await expectApiError(handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("x")), 404);
+    expect(lines).toEqual([]);
+  });
+});
