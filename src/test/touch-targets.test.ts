@@ -86,6 +86,13 @@ const CONTROLS: Array<{ file: string; selector: string }> = [
   // The assistant's send button and its banner action (Slice 23).
   { file: "src/app/projects/[projectId]/assistent/Composer.module.css", selector: ".send" },
   { file: "src/app/projects/[projectId]/assistent/AssistantChat.module.css", selector: ".bannerAction" },
+  // The assistant's proposal cards (Slice 24): line switch row, „ähnlich: X" button, Übernehmen/Verwerfen.
+  { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".lineToggle" },
+  { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".similar" },
+  { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".action" },
+  // The applied card's result link and the name's InlineEdit resting button (widened locally).
+  { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".resultLink" },
+  { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".name button" },
 ];
 
 describe("touch targets", () => {

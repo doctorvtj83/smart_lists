@@ -1,5 +1,6 @@
 import { HISTORY_TTL_HOURS, MAX_DISPLAY_MESSAGES } from "../config";
 import type { ChatMessage } from "../llm/types";
+import { sanitizeCards, type StoredCard } from "../proposals/cardState";
 
 /**
  * The conversation's home: the DEVICE, not the server (spec decisions A3, A4; §6.1).
@@ -15,7 +16,13 @@ import type { ChatMessage } from "../llm/types";
  * import time, so it is safe to import from server code too.
  */
 
-/** Versioned prefix: a future shape change can bump v1 and simply ignore the old entries. */
+/**
+ * Versioned prefix: a future shape change can bump v1 and simply ignore the old entries.
+ *
+ * Slice 24 added the OPTIONAL `cards` field to a bubble WITHOUT a bump (plan decision 8): entries
+ * written by Slice 23 simply have no `cards`, and `loadConversation` cleans malformed cards, so
+ * old and new entries coexist and nobody loses a chat to a version change.
+ */
 export const AGENT_STORAGE_PREFIX = "smartlists.agent.v1.";
 
 /** One chat bubble. */
@@ -23,6 +30,8 @@ export interface DisplayMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  /** Proposal cards the assistant attached to this bubble, with the user's edits and outcome (Slice 24). */
+  cards?: StoredCard[];
 }
 
 /**
@@ -89,7 +98,18 @@ export function loadConversation(storage: Storage | null, key: string, now: numb
       storage.removeItem(key);
       return null;
     }
-    return parsed;
+    // Clean each bubble's cards: the stored JSON is untrusted, and one malformed card must cost
+    // only itself — never the bubble, never the conversation (sanitizeCards drops it silently).
+    return {
+      ...parsed,
+      display: parsed.display.map((message: DisplayMessage) => {
+        // A non-object entry (damaged write) is passed through untouched rather than thrown on.
+        if (typeof message !== "object" || message === null) return message;
+        const { cards: rawCards, ...rest } = message;
+        const cards = sanitizeCards(rawCards);
+        return cards ? { ...rest, cards } : rest;
+      }),
+    };
   } catch {
     return null;
   }
