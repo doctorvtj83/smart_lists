@@ -9,6 +9,7 @@ import {
 } from "./config";
 import { applyMarkers, formatMarker, trimHistory } from "./history/shape";
 import type { ChatMessage, Llm, ToolCall } from "./llm/types";
+import type { Proposal } from "./proposals/types";
 import { SYSTEM_PROMPT } from "./prompt";
 import { runToolCall, toolDefinitions, type ToolOutcome } from "./tools/registry";
 import type { ToolContext } from "./tools/types";
@@ -45,6 +46,17 @@ export function emptyTurnUsage(): TurnUsage {
   return { rounds: 0, lastPromptTokens: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
 }
 
+/**
+ * Builds the user message of a turn — the ONE place where that message is shaped.
+ *
+ * The optional `note` (the card-event note, see proposals/events.ts) goes in front of the typed
+ * text, separated by a blank line, so the model reads what happened to earlier cards before the new
+ * request. Slice 25 extends this helper with the image part.
+ */
+export function buildUserMessage(text: string, note: string | null): ChatMessage {
+  return { role: "user", content: note ? `${note}\n\n${text}` : text };
+}
+
 /** What one turn produces. */
 export interface TurnResult {
   reply: string;
@@ -52,6 +64,8 @@ export interface TurnResult {
   history: ChatMessage[];
   usage: TurnUsage;
   hitRoundLimit: boolean;
+  /** The cards proposed in this turn, in call order (also on the round-limit/deadline path). */
+  proposals: Proposal[];
   /** The final answer was cut at MAX_OUTPUT_TOKENS; logged as its own outcome to calibrate the budget. */
   truncated: boolean;
 }
@@ -72,6 +86,8 @@ export async function runTurn(input: {
   ctx: ToolContext;
   history: ChatMessage[];
   text: string;
+  /** Card-event note for the user message (null/absent: none). */
+  note?: string | null;
   runTool?: (ctx: ToolContext, call: ToolCall) => Promise<ToolOutcome>;
   clock?: () => number;
   /** Caller-owned accumulator: updated in place so partial usage survives thrown errors. */
@@ -84,12 +100,14 @@ export async function runTurn(input: {
   const startedAt = clock();
   // Append-only: the history from the device goes first, unchanged, so the request prefix matches
   // the previous turn's and the provider can serve it from its cache (spec §6.2).
-  const messages: ChatMessage[] = [...input.history, { role: "user", content: text }];
+  const messages: ChatMessage[] = [...input.history, buildUserMessage(text, input.note ?? null)];
   // Computed once per turn: the definitions are identical for every round anyway.
   const tools = toolDefinitions(ctx);
   // Marker text per tool-call id, collected along the way and applied after the turn.
   const markers = new Map<string, string>();
   const usage = input.usage ?? emptyTurnUsage();
+  // Cards produced by proposal tools, collected in call order across all rounds.
+  const proposals: Proposal[] = [];
 
   let reply: string | null = null;
   let truncated = false;
@@ -121,6 +139,7 @@ export async function runTurn(input: {
     const outcomes = await Promise.all(response.toolCalls.map((call) => runTool(ctx, call)));
     for (const outcome of outcomes) {
       messages.push({ role: "tool", toolCallId: outcome.toolCallId, content: outcome.content });
+      if (outcome.proposal) proposals.push(outcome.proposal);
       if (outcome.summary !== null) markers.set(outcome.toolCallId, formatMarker(outcome.name, outcome.summary));
     }
     // Checked only between rounds, after the tool results are in: the history stays well-formed
@@ -141,5 +160,5 @@ export async function runTurn(input: {
     usage.lastPromptTokens,
     { tokenBudget: HISTORY_TOKEN_BUDGET, maxMessages: HISTORY_TRIM_MESSAGES, maxBytes: HISTORY_TRIM_BYTES },
   );
-  return { reply: finalReply, history, usage, hitRoundLimit, truncated };
+  return { reply: finalReply, history, usage, hitRoundLimit, truncated, proposals };
 }

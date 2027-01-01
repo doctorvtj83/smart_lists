@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "@/test/reset-db";
 import { ApiError } from "@/lib/http/errors";
-import { runToolCall, toolDefinitions } from "./registry";
+import { ALL_TOOLS, runToolCall, toolDefinitions } from "./registry";
 import type { ToolContext } from "./types";
 
 const db = new PrismaClient();
@@ -22,7 +22,12 @@ afterAll(async () => {
 });
 
 describe("toolDefinitions", () => {
-  it("offers all eight tools in the fixed order when recipes are on", () => {
+  it("offers the eight read tools first and the four proposal tools appended, when recipes are on", () => {
+    expect(ALL_TOOLS.map((tool) => tool.definition.name)).toEqual([
+      "get_project_overview", "get_recent_completed_lists", "get_suggestions", "search_catalog",
+      "get_catalog", "get_list", "get_recipes", "get_recipe",
+      "propose_new_list", "propose_add_entries", "propose_recipe", "propose_catalog_changes",
+    ]);
     expect(toolDefinitions({ recipesEnabled: true }).map((d) => d.name)).toEqual([
       "get_project_overview",
       "get_recent_completed_lists",
@@ -32,6 +37,10 @@ describe("toolDefinitions", () => {
       "get_list",
       "get_recipes",
       "get_recipe",
+      "propose_new_list",
+      "propose_add_entries",
+      "propose_recipe",
+      "propose_catalog_changes",
     ]);
   });
 
@@ -43,7 +52,18 @@ describe("toolDefinitions", () => {
       "search_catalog",
       "get_catalog",
       "get_list",
+      "propose_new_list",
+      "propose_add_entries",
+      "propose_catalog_changes",
     ]);
+  });
+
+  it("hides propose_recipe when recipes are off", () => {
+    expect(toolDefinitions({ recipesEnabled: false }).map((d) => d.name)).not.toContain("propose_recipe");
+  });
+
+  it("gives every tool a marker function", () => {
+    for (const tool of ALL_TOOLS) expect(typeof tool.marker).toBe("function");
   });
 
   it("returns toolDefinitions byte-identical across calls", () => {
@@ -110,5 +130,29 @@ describe("runToolCall", () => {
     });
     await expect(call).rejects.toBeInstanceOf(ApiError);
     await expect(call).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("runToolCall with a proposal tool", () => {
+  it("returns the card as `proposal` and only the compact summary as content", async () => {
+    const outcome = await runToolCall(ctx, {
+      id: "c1",
+      name: "propose_new_list",
+      arguments: JSON.stringify({ name: "Wochenende", entries: [{ name: "Milch" }] }),
+    });
+    expect(outcome.proposal?.kind).toBe("new_list");
+    const content = JSON.parse(outcome.content);
+    // The model sees the proposal id and per-line status, never the card's line/list ids.
+    expect(content.proposalId).toBe(outcome.proposal?.id);
+    expect(outcome.content).not.toContain((outcome.proposal as { listId: string }).listId);
+    expect(outcome.summary).toContain("Vorschlag");
+  });
+
+  it("returns proposal null for read tools and for errors", async () => {
+    const read = await runToolCall(ctx, { id: "c2", name: "get_project_overview", arguments: "{}" });
+    expect(read.proposal).toBeNull();
+    const bad = await runToolCall(ctx, { id: "c3", name: "propose_new_list", arguments: "{}" });
+    expect(bad.proposal).toBeNull();
+    expect(JSON.parse(bad.content).error).toBeTruthy();
   });
 });

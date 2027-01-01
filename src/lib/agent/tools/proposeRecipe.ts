@@ -93,4 +93,6 @@ export const proposeRecipeTool: AgentTool<RecipeArgs, ProposalToolResult> = {
     return { proposal, forModel: modelSummary(proposal.id, `${labels.singular} „${args.name}“`, lines, notes) };
   },
   marker: proposalMarker,
+  // Splits the card (for the client) from the compact summary (for the model), see AgentTool.toProposal.
+  toProposal: (result) => ({ modelResult: result.forModel, proposal: result.proposal }),
 };

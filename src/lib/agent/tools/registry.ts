@@ -1,11 +1,16 @@
 import { ApiError } from "@/lib/http/errors";
 import { requireMembership } from "@/lib/projects/guard";
+import type { Proposal } from "../proposals/types";
 import type { ToolCall, ToolDefinition } from "../llm/types";
 import { getCatalogTool, searchCatalogTool } from "./catalog";
 import { getListTool } from "./list";
 import { projectOverviewTool } from "./projectOverview";
 import { getRecipeTool, getRecipesTool } from "./recipes";
 import { recentListsTool } from "./recentLists";
+import { proposeAddEntriesTool } from "./proposeAddEntries";
+import { proposeCatalogChangesTool } from "./proposeCatalogChanges";
+import { proposeNewListTool } from "./proposeNewList";
+import { proposeRecipeTool } from "./proposeRecipe";
 import { suggestionsTool } from "./suggestions";
 import { ToolArgumentError, type AgentTool, type ToolContext } from "./types";
 
@@ -28,6 +33,13 @@ export const ALL_TOOLS: AgentTool[] = [
   getListTool,
   getRecipesTool,
   getRecipeTool,
+  // Slice 24 proposal tools are APPENDED, never inserted: the eight definitions above keep their
+  // byte positions, so the provider's cached request prefix stays valid (spec §6.2). They write
+  // nothing (A2) — every write goes through POST /agent/apply.
+  proposeNewListTool,
+  proposeAddEntriesTool,
+  proposeRecipeTool,
+  proposeCatalogChangesTool,
 ] as AgentTool[];
 
 /** The tools the model may use in this project: the recipe tools only while recipes are on. */
@@ -48,11 +60,13 @@ export interface ToolOutcome {
   content: string;
   /** The tool's marker summary for a successful result; null for an error (never markered). */
   summary: string | null;
+  /** The card a proposal tool produced (client-bound), or null for read tools and errors. */
+  proposal: Proposal | null;
 }
 
 /** An error the model can read and react to. */
 function errorOutcome(call: ToolCall, message: string): ToolOutcome {
-  return { toolCallId: call.id, name: call.name, content: JSON.stringify({ error: message }), summary: null };
+  return { toolCallId: call.id, name: call.name, content: JSON.stringify({ error: message }), summary: null, proposal: null };
 }
 
 /**
@@ -85,7 +99,16 @@ export async function runToolCall(ctx: ToolContext, call: ToolCall): Promise<Too
 
   try {
     const result = await tool.run(ctx, tool.parseArgs(raw));
-    return { toolCallId: call.id, name: call.name, content: JSON.stringify(result), summary: tool.marker(result) };
+    // Proposal tools: the model gets only the compact `modelResult`; the card (with all its ids)
+    // travels to the client through `proposal` and never enters the conversation.
+    const split = tool.toProposal?.(result);
+    return {
+      toolCallId: call.id,
+      name: call.name,
+      content: JSON.stringify(split ? split.modelResult : result),
+      summary: tool.marker(result),
+      proposal: split ? split.proposal : null,
+    };
   } catch (error) {
     if (error instanceof ToolArgumentError || error instanceof ApiError) {
       return errorOutcome(call, error.message);

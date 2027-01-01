@@ -26,8 +26,8 @@ type Context = { params: Promise<{ projectId: string }> };
 
 /**
  * POST /api/projects/:projectId/agent
- * Body: { history: ChatMessage[], message: { text: string } }
- * Response: 200 { reply, history } · 400 invalid body/history · 404 not a member or assistant off ·
+ * Body: { history: ChatMessage[], message: { text: string }, cardEvents?: CardEvent[] }
+ * Response: 200 { reply, proposals, history } · 400 invalid body/history · 404 not a member or assistant off ·
  * 413 body too large · 502 provider unreachable
  */
 export async function POST(request: Request, { params }: Context) {

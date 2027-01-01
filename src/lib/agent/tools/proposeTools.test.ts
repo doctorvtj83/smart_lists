@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "@/test/reset-db";
 import { proposeAddEntriesTool } from "./proposeAddEntries";
+import { proposeCatalogChangesTool } from "./proposeCatalogChanges";
 import { proposeNewListTool } from "./proposeNewList";
 import { proposeRecipeTool } from "./proposeRecipe";
 import { ToolArgumentError, type ToolContext } from "./types";
@@ -136,5 +137,89 @@ describe("forModel", () => {
     const text = JSON.stringify(forModel);
     expect(text).not.toContain("anna@example.com");
     expect(text).not.toContain("Anna Beispiel");
+  });
+});
+
+describe("propose_catalog_changes", () => {
+  /** Creates a catalog article (normalizedName derived like the app does). */
+  async function article(name: string, extra: Record<string, unknown> = {}, projectId = ctx.projectId) {
+    const { normalizeName } = await import("@/lib/catalog/normalize");
+    return db.catalogItem.create({ data: { projectId, name, normalizedName: normalizeName(name), ...extra } });
+  }
+
+  it("proposes a rename with the lists and recipes that use the article", async () => {
+    const joghurd = await article("Joghurd");
+    const listA = await db.list.create({ data: { projectId: ctx.projectId, name: "A" } });
+    const listB = await db.list.create({ data: { projectId: ctx.projectId, name: "B" } });
+    for (const list of [listA, listB]) {
+      await db.listItem.create({ data: { listId: list.id, catalogItemId: joghurd.id, sortIndex: 0 } });
+    }
+    const recipe = await db.recipe.create({ data: { projectId: ctx.projectId, name: "Müsli", normalizedName: "müsli" } });
+    await db.recipeItem.create({ data: { recipeId: recipe.id, catalogItemId: joghurd.id, sortIndex: 0 } });
+
+    const { proposal } = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "rename", catalogItemId: joghurd.id, newName: "Joghurt" }],
+    });
+    expect(proposal.kind).toBe("catalog");
+    if (proposal.kind !== "catalog") return;
+    expect(proposal.changes[0]).toMatchObject({ kind: "rename", fromName: "Joghurd", newName: "Joghurt", lists: 2, recipes: 1 });
+    expect(proposal.recipeLabelSingular).toBe("Rezept");
+  });
+
+  it("turns a rename onto another article's name into a merge (favorite flag included)", async () => {
+    const quack = await article("Quack");
+    const quark = await article("Quark");
+    await db.favorite.create({ data: { projectId: ctx.projectId, catalogItemId: quack.id } });
+    const { proposal } = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "rename", catalogItemId: quack.id, newName: "quark" }],
+    });
+    if (proposal.kind !== "catalog") throw new Error("expected catalog");
+    expect(proposal.changes[0]).toMatchObject({
+      kind: "merge", fromId: quack.id, fromName: "Quack", intoId: quark.id, intoName: "Quark", favorite: true,
+    });
+  });
+
+  it("keeps a case-only rename of the same article a rename", async () => {
+    const milch = await article("milch");
+    const { proposal } = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "rename", catalogItemId: milch.id, newName: "Milch" }],
+    });
+    if (proposal.kind !== "catalog") throw new Error("expected catalog");
+    expect(proposal.changes[0].kind).toBe("rename");
+  });
+
+  it("normalises the unit of update_defaults", async () => {
+    const mehl = await article("Mehl");
+    const { proposal } = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "update_defaults", catalogItemId: mehl.id, unit: "Gramm", category: "Backen" }],
+    });
+    if (proposal.kind !== "catalog") throw new Error("expected catalog");
+    expect(proposal.changes[0]).toMatchObject({ kind: "update_defaults", unit: "g", category: "Backen" });
+  });
+
+  it("answers a foreign article like a missing one: „Artikel nicht gefunden“", async () => {
+    const foreign = await article("Fremd", {}, otherProjectId);
+    await expect(
+      call(proposeCatalogChangesTool, { changes: [{ type: "rename", catalogItemId: foreign.id, newName: "Eigen" }] }),
+    ).rejects.toMatchObject({ status: 404, message: "Artikel nicht gefunden" });
+  });
+
+  it("rejects a merge into itself, an empty list and an update without fields", async () => {
+    const milch = await article("Milch");
+    await expect(call(proposeCatalogChangesTool, { changes: [{ type: "merge", fromId: milch.id, intoId: milch.id }] })).rejects.toBeInstanceOf(ToolArgumentError);
+    expect(() => proposeCatalogChangesTool.parseArgs({ changes: [] })).toThrow(ToolArgumentError);
+    expect(() => proposeCatalogChangesTool.parseArgs({ changes: [{ type: "update_defaults", catalogItemId: milch.id }] })).toThrow(ToolArgumentError);
+    expect(() => proposeCatalogChangesTool.parseArgs({ changes: [{ type: "explode", catalogItemId: milch.id }] })).toThrow(ToolArgumentError);
+  });
+
+  it("writes nothing and exposes the proposal through toProposal", async () => {
+    const joghurd = await article("Joghurd");
+    const result = await call(proposeCatalogChangesTool, {
+      changes: [{ type: "rename", catalogItemId: joghurd.id, newName: "Joghurt" }],
+    });
+    expect((await db.catalogItem.findUniqueOrThrow({ where: { id: joghurd.id } })).name).toBe("Joghurd");
+    const split = proposeCatalogChangesTool.toProposal?.(result);
+    expect(split?.proposal).toBe(result.proposal);
+    expect(split?.modelResult).toBe(result.forModel);
   });
 });

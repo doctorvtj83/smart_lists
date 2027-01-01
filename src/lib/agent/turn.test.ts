@@ -160,3 +160,45 @@ describe("failed turn usage", () => {
     expect(lines).toEqual([]);
   });
 });
+
+// Slice 24: the response carries the cards, and card events reach the model as a note.
+describe("handleAgentTurn — proposals and card events", () => {
+  const EVENT_ID = "33333333-3333-4333-8333-333333333333";
+
+  it("answers a plain turn with proposals: []", async () => {
+    const result = await handleAgentTurn({ db, llm: new FakeLlm([fakeText("Hallo")]), userId: ownerId, log }, projectId, body("Hi"));
+    expect(result.proposals).toEqual([]);
+    expect(result.reply).toBe("Hallo");
+  });
+
+  it("returns the card a proposal tool produced and writes no list", async () => {
+    const llm = new FakeLlm([
+      fakeToolCalls([{ name: "propose_new_list", args: { name: "Party", entries: [{ name: "Chips" }] } }]),
+      fakeText("Vorschlag bereit"),
+    ]);
+    const before = await db.list.count();
+    const result = await handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, body("Party-Liste"));
+    expect(result.proposals.map((p) => p.kind)).toEqual(["new_list"]);
+    expect(await db.list.count()).toBe(before);
+  });
+
+  it("prepends the card-event note to the stored user message", async () => {
+    const llm = new FakeLlm([fakeText("ok")]);
+    const raw = JSON.stringify({
+      history: [],
+      message: { text: "weiter" },
+      cardEvents: [{ proposalId: EVENT_ID, status: "discarded", title: "Katalog-Änderungen" }],
+    });
+    const result = await handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, raw);
+    const first = result.history[0];
+    expect(first.role).toBe("user");
+    expect(first.content).toMatch(/^\[Karten: „Katalog-Änderungen" \(33333333-3333-4333-8333-333333333333\) verworfen\]\n\nweiter$/);
+  });
+
+  it("rejects a malformed cardEvents field with 400 before the model is called", async () => {
+    const llm = new FakeLlm([fakeText("nie")]);
+    const raw = JSON.stringify({ history: [], message: { text: "x" }, cardEvents: "x" });
+    await expectApiError(handleAgentTurn({ db, llm, userId: ownerId, log }, projectId, raw), 400, INVALID_HISTORY_MESSAGE);
+    expect(llm.requests).toHaveLength(0);
+  });
+});

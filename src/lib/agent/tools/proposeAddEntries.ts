@@ -88,4 +88,6 @@ export const proposeAddEntriesTool: AgentTool<AddEntriesArgs, ProposalToolResult
     return { proposal, forModel: modelSummary(proposal.id, `Einträge für ${list.name}`, lines) };
   },
   marker: proposalMarker,
+  // Splits the card (for the client) from the compact summary (for the model), see AgentTool.toProposal.
+  toProposal: (result) => ({ modelResult: result.forModel, proposal: result.proposal }),
 };

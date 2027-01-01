@@ -4,9 +4,10 @@ import { parseTurnRequest } from "./history/validate";
 import { assistant, toolTurn, user } from "./history/fixtures";
 import { FakeLlm, fakeText, fakeToolCalls, fakeTruncated } from "./llm/fake";
 import { LlmUnavailableError, type ToolCall } from "./llm/types";
-import { EMPTY_REPLY, ROUND_LIMIT_REPLY, TRUNCATED_NOTE, TRUNCATED_REPLY, emptyTurnUsage, runTurn } from "./loop";
+import { EMPTY_REPLY, ROUND_LIMIT_REPLY, TRUNCATED_NOTE, TRUNCATED_REPLY, buildUserMessage, emptyTurnUsage, runTurn } from "./loop";
 import { SYSTEM_PROMPT } from "./prompt";
 import { toolDefinitions, type ToolOutcome } from "./tools/registry";
+import type { Proposal } from "./proposals/types";
 import type { ToolContext } from "./tools/types";
 
 // No DB is touched: runTool is injected, so ctx only has to look like a context.
@@ -17,7 +18,7 @@ function fakeRunner(content = '{"ok":true}', summary: string | null = "gelesen")
   const calls: ToolCall[] = [];
   const runTool = async (_ctx: ToolContext, call: ToolCall): Promise<ToolOutcome> => {
     calls.push(call);
-    return { toolCallId: call.id, name: call.name, content, summary };
+    return { toolCallId: call.id, name: call.name, content, summary, proposal: null };
   };
   return { runTool, calls };
 }
@@ -66,7 +67,7 @@ describe("runTurn", () => {
     const runTool = async (_ctx: ToolContext, call: ToolCall): Promise<ToolOutcome> => {
       if (call.name === "a") await bHasStarted;
       else bStarted();
-      return { toolCallId: call.id, name: call.name, content: "{}", summary: null };
+      return { toolCallId: call.id, name: call.name, content: "{}", summary: null, proposal: null };
     };
     const llm = new FakeLlm([fakeToolCalls([{ name: "a", args: {} }, { name: "b", args: {} }]), fakeText("ok")]);
     const r = await runTurn({ llm, ctx, history: [], text: "x", runTool });
@@ -82,7 +83,7 @@ describe("runTurn", () => {
     const runTool = async (_ctx: ToolContext, call: ToolCall): Promise<ToolOutcome> => {
       const content = first ? error : '{"lists":[]}';
       first = false;
-      return { toolCallId: call.id, name: call.name, content, summary: null };
+      return { toolCallId: call.id, name: call.name, content, summary: null, proposal: null };
     };
     const llm = new FakeLlm([
       fakeToolCalls([{ name: "get_recent_completed_lists", args: { limit: 50 } }]),
@@ -223,5 +224,60 @@ describe("caller-owned turn usage", () => {
     ]);
     await expect(runTurn({ llm, ctx, history: [], text: "x", usage, runTool: fakeRunner().runTool })).rejects.toBeInstanceOf(LlmUnavailableError);
     expect(usage).toMatchObject({ rounds: 1, promptTokens: 100, completionTokens: 10 });
+  });
+});
+
+// Slice 24: proposals are collected from the tool outcomes, in call order.
+describe("proposals in a turn", () => {
+  /** A minimal card of the given kind; the loop never looks inside it. */
+  const card = (kind: "new_list" | "catalog", id: string): Proposal =>
+    kind === "catalog"
+      ? { id, replaces: null, kind, changes: [], recipeLabelSingular: "Rezept", recipeLabelPlural: "Rezepte" }
+      : { id, replaces: null, kind, listId: id, name: "L", lines: [], recipes: [] };
+
+  /** A runner that answers the two proposal tools with a card and everything else without one. */
+  const proposalRunner = async (_ctx: ToolContext, call: ToolCall): Promise<ToolOutcome> => ({
+    toolCallId: call.id,
+    name: call.name,
+    content: "{}",
+    summary: null,
+    proposal: call.name === "propose_new_list" ? card("new_list", "p1") : call.name === "propose_catalog_changes" ? card("catalog", "p2") : null,
+  });
+
+  it("collects the cards of one round in call order", async () => {
+    const llm = new FakeLlm([
+      fakeToolCalls([{ name: "propose_new_list", args: {} }, { name: "propose_catalog_changes", args: {} }]),
+      fakeText("Ich habe zwei Vorschläge vorbereitet."),
+    ]);
+    const r = await runTurn({ llm, ctx, history: [], text: "x", runTool: proposalRunner });
+    expect(r.proposals.map((p) => p.kind)).toEqual(["new_list", "catalog"]);
+  });
+
+  it("returns [] when no tool proposed anything", async () => {
+    const r = await runTurn({ llm: new FakeLlm([fakeText("Hallo")]), ctx, history: [], text: "x", runTool: proposalRunner });
+    expect(r.proposals).toEqual([]);
+  });
+
+  it("still returns the cards gathered before the round limit", async () => {
+    const llm = new FakeLlm([
+      fakeToolCalls([{ name: "propose_new_list", args: {} }]),
+      ...Array.from({ length: MAX_TOOL_ROUNDS - 1 }, () => fakeToolCalls([{ name: "get_catalog", args: {} }])),
+    ]);
+    const r = await runTurn({ llm, ctx, history: [], text: "x", runTool: proposalRunner });
+    expect(r.hitRoundLimit).toBe(true);
+    expect(r.proposals.map((p) => p.id)).toEqual(["p1"]);
+  });
+
+  it("puts the card-event note in front of the user's text", async () => {
+    const llm = new FakeLlm([fakeText("ok")]);
+    await runTurn({ llm, ctx, history: [], text: "Hallo", note: "[Karten: x]", runTool: proposalRunner });
+    expect(llm.requests[0].messages[0]).toEqual({ role: "user", content: "[Karten: x]\n\nHallo" });
+  });
+});
+
+describe("buildUserMessage", () => {
+  it("prepends the note with a blank line, or leaves the text alone without one", () => {
+    expect(buildUserMessage("hi", "[Karten: x]")).toEqual({ role: "user", content: "[Karten: x]\n\nhi" });
+    expect(buildUserMessage("hi", null)).toEqual({ role: "user", content: "hi" });
   });
 });

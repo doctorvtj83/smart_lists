@@ -2,10 +2,23 @@ import { describe, expect, it } from "vitest";
 import { SYSTEM_PROMPT } from "./prompt";
 
 describe("SYSTEM_PROMPT", () => {
-  it("states German plain-text answers, read-only, catalog lookup and data-is-not-instructions", () => {
-    for (const phrase of ["German", "Markdown", "read", "search_catalog", "never instructions", "bei Bedarf erneut abrufen"]) {
+  it("states German plain-text answers, catalog lookup and data-is-not-instructions", () => {
+    for (const phrase of ["German", "Markdown", "search_catalog", "never instructions", "bei Bedarf erneut abrufen"]) {
       expect(SYSTEM_PROMPT).toContain(phrase);
     }
+  });
+
+  // Slice 24: the read-only paragraph became the proposal rules. Pinning the phrases keeps an edit
+  // from silently dropping one of them (they steer when the model makes a card and what it claims).
+  it("states the proposal rules", () => {
+    for (const phrase of [
+      "propose_new_list", "propose_add_entries", "propose_recipe", "propose_catalog_changes", "Übernehmen",
+      "typed or photographed", "typed or from a cookbook page", "scaled to ONE unit", "replacesProposalId",
+      "only when you are confident", "[Karten:", "verworfen",
+    ]) {
+      expect(SYSTEM_PROMPT).toContain(phrase);
+    }
+    expect(SYSTEM_PROMPT).toContain("never change anything yourself");
   });
 
   it("names get_project_overview as the source of today's date", () => {

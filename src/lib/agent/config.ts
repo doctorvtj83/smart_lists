@@ -112,6 +112,10 @@ export const HISTORY_TRIM_BYTES = 256 * 1024;
 export const MAX_PROPOSAL_LINES = 50;
 /** A catalog card carries at most this many changes. */
 export const MAX_CATALOG_CHANGES = 20;
+/** A turn request reports at most this many card outcomes (cardEvents); more is a tampered body. */
+export const MAX_CARD_EVENTS = 20;
+/** Longest card title kept in a card-event note (the title is user-visible text echoed to the model). */
+export const MAX_CARD_EVENT_TITLE_CHARS = 120;
 
 // ---------------------------------------------------------------------------
 // Environment
