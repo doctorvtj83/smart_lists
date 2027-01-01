@@ -32,7 +32,15 @@ export const getListTool: AgentTool<{ listId: string }, ToolList> = {
       "Returns one list of this project with all its entries (name, quantity, unit, category, checked). The listId comes from get_project_overview or get_recent_completed_lists.",
     parameters: {
       type: "object",
-      properties: { listId: { type: "string", description: "The list's id (a UUID)." } },
+      // "not the list's name": the owner UAT saw the model pass a list NAME ("261228") here first,
+      // which costs a wasted round before it recovers from the error result.
+      properties: {
+        listId: {
+          type: "string",
+          description:
+            "The list's id (a UUID) from get_project_overview or get_recent_completed_lists — not the list's name.",
+        },
+      },
       required: ["listId"],
       additionalProperties: false,
     },

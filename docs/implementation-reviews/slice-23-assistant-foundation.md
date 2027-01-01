@@ -69,6 +69,14 @@ met, with two UAT caveats (§2, step 12). No schema change and no migration.
     The owner's turn replayed with the real code: 4 of 4 answered. An automated run of 12 test
     prompts against the owner's dev project found all answers consistent with the database.
     Measurements are in `docs/agent/slice-23-spike.md`, "Output budget".
+15. **Two findings from that automated run.**
+    - Asked to merge two duplicates, the model suggested re-adding and deleting entries by hand.
+      The prompt now names the in-app merge and its direction: tap the article that should
+      disappear, choose „Zusammenführen mit…", pick the one to keep. A first wording left the
+      direction open, and the model got it backwards; with the direction spelled out, 4 of 4 live
+      answers were right.
+    - The model once passed a list's name as `listId`, which cost a round. The `get_list` schema
+      now says the id comes from the overview or the recent lists, "not the list's name".
 
 ## 3. Core components built
 
