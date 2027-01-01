@@ -5,6 +5,7 @@ import { proposeAddEntriesTool } from "./proposeAddEntries";
 import { proposeCatalogChangesTool } from "./proposeCatalogChanges";
 import { proposeNewListTool } from "./proposeNewList";
 import { proposeRecipeTool } from "./proposeRecipe";
+import { MAX_CATALOG_CHANGES_PER_CARD } from "../config";
 import { ToolArgumentError, type ToolContext } from "./types";
 
 const db = new PrismaClient();
@@ -210,6 +211,29 @@ describe("propose_catalog_changes", () => {
     expect(() => proposeCatalogChangesTool.parseArgs({ changes: [] })).toThrow(ToolArgumentError);
     expect(() => proposeCatalogChangesTool.parseArgs({ changes: [{ type: "update_defaults", catalogItemId: milch.id }] })).toThrow(ToolArgumentError);
     expect(() => proposeCatalogChangesTool.parseArgs({ changes: [{ type: "explode", catalogItemId: milch.id }] })).toThrow(ToolArgumentError);
+  });
+
+  // Owner UAT 2027-01-01: ~20 merges in one call exhausted MAX_OUTPUT_TOKENS (reasoning counts too).
+  // The tool now caps a card at MAX_CATALOG_CHANGES_PER_CARD and tells the model to work in batches.
+  it("caps a card at 5 changes with a correctable German error that asks for batches", () => {
+    const one = { type: "rename", catalogItemId: "11111111-1111-4111-8111-111111111111", newName: "X" };
+    expect(MAX_CATALOG_CHANGES_PER_CARD).toBe(5);
+    expect(() => proposeCatalogChangesTool.parseArgs({ changes: Array(5).fill(one) })).not.toThrow();
+    let message = "";
+    try {
+      proposeCatalogChangesTool.parseArgs({ changes: Array(6).fill(one) });
+    } catch (e) {
+      expect(e).toBeInstanceOf(ToolArgumentError);
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/höchstens 5/);
+    expect(message).toMatch(/Stapel|Batches/i);
+  });
+
+  it("tells the model in the tool description to propose at most 5 changes per card", () => {
+    const d = proposeCatalogChangesTool.definition.description;
+    expect(d).not.toContain("Bundle all corrections");
+    expect(d).toMatch(/at most 5/);
   });
 
   it("writes nothing and exposes the proposal through toProposal", async () => {

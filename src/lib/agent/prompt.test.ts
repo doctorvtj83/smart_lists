@@ -46,6 +46,16 @@ describe("SYSTEM_PROMPT", () => {
     expect(SYSTEM_PROMPT).toContain("Zusammenführen mit…");
   });
 
+  // Owner UAT 2027-01-01: "bundle everything in ONE call" made the model prepare ~20 merges at once
+  // and run out of output tokens. Cards are small batches; the rest is offered afterwards.
+  it("limits catalog cards to 5 changes and offers the remaining ones as a next batch", () => {
+    expect(SYSTEM_PROMPT).not.toContain("bundled into ONE call");
+    expect(SYSTEM_PROMPT).toContain("at most 5 changes per card");
+    expect(SYSTEM_PROMPT).toContain("clearest ones first");
+    expect(SYSTEM_PROMPT).toContain("how many remain");
+    expect(SYSTEM_PROMPT).toContain("next batch");
+  });
+
   it("carries no per-request data, so it stays identical for every turn", () => {
     // A date or a template placeholder in the prompt would break the cached prefix (spec §6.2).
     expect(SYSTEM_PROMPT).not.toMatch(/\d{4}-\d{2}-\d{2}|\$\{|\{\{/);

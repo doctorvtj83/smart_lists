@@ -188,6 +188,9 @@ describe("runTurn", () => {
     const r = await runTurn({ llm, ctx, history: [], text: "Prüf den Katalog", runTool });
     expect(r.reply).toBe(TRUNCATED_REPLY);
     expect(r.reply).not.toBe(EMPTY_REPLY);
+    // Offers a smaller step (first 5 cases) instead of the vague "ask more precisely".
+    expect(TRUNCATED_REPLY).toContain("ersten 5");
+    expect(TRUNCATED_REPLY).not.toContain("gezielter");
     expect(r.truncated).toBe(true);
     expect(r.history.at(-1)).toEqual(assistant(TRUNCATED_REPLY));
     expect(() => parseTurnRequest({ history: r.history, message: { text: "weiter" } })).not.toThrow();

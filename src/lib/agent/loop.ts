@@ -23,10 +23,10 @@ export const ROUND_LIMIT_REPLY = "Das war zu viel auf einmal — versuch es in k
 export const EMPTY_REPLY = "Dazu habe ich gerade keine Antwort — formuliere es bitte anders.";
 /**
  * The fixed answer when the model's answer was cut at MAX_OUTPUT_TOKENS before any text (owner UAT
- * 2027-01-01). It names the real cause — size — and the way out, instead of EMPTY_REPLY's
+ * 2027-01-01). It names the real cause — size — and offers a smaller step (the first 5 cases), instead of EMPTY_REPLY's
  * „formuliere es bitte anders", which sent the user rewording a question that was fine.
  */
-export const TRUNCATED_REPLY = "Das war zu umfangreich für eine Antwort — frag bitte gezielter, zum Beispiel nach einer Kategorie.";
+export const TRUNCATED_REPLY = "Das war zu umfangreich für eine Antwort — gehen wir in kleinen Schritten vor: Bitte mich zuerst um die ersten 5 Fälle.";
 /** Appended to a partial answer that was cut at MAX_OUTPUT_TOKENS, so a cut-off list is not read as complete. */
 export const TRUNCATED_NOTE = "\n\n(Antwort gekürzt — frag gezielter nach, wenn etwas fehlt.)";
 
