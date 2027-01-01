@@ -268,6 +268,69 @@ describe("proposals in a turn", () => {
     expect(r.proposals.map((p) => p.id)).toEqual(["p1"]);
   });
 
+  // Owner UAT: one user message produced two identical propose_add_entries cards. The runner below
+  // mints a fresh card id per EXECUTION (like the real tools' uuids), so only the loop can dedupe.
+  describe("duplicate proposal calls", () => {
+    /** Counts executions and returns a card with a fresh id each time. */
+    function countingRunner() {
+      let runs = 0;
+      const runTool = async (_ctx: ToolContext, call: ToolCall): Promise<ToolOutcome> => {
+        runs += 1;
+        const id = `card-${runs}`;
+        return { toolCallId: call.id, name: call.name, content: JSON.stringify({ proposalId: id }), summary: null, proposal: card("new_list", id) };
+      };
+      return { runTool, runs: () => runs };
+    }
+
+    it("executes identical propose_* calls of one round once and emits one card", async () => {
+      const llm = new FakeLlm([
+        // Same args, different key order: canonical comparison must still see them as equal.
+        fakeToolCalls([
+          { name: "propose_new_list", args: { name: "A", entries: [{ name: "Milch", quantity: 1 }] } },
+          { name: "propose_new_list", args: { entries: [{ quantity: 1, name: "Milch" }], name: "A" } },
+        ]),
+        fakeText("ok"),
+      ]);
+      const runner = countingRunner();
+      const r = await runTurn({ llm, ctx, history: [], text: "x", runTool: runner.runTool });
+      expect(runner.runs()).toBe(1);
+      expect(r.proposals.map((p) => p.id)).toEqual(["card-1"]);
+      // Both calls are still answered (well-formed history), the repeat with the FIRST card's result.
+      const tools = r.history.filter((m) => m.role === "tool");
+      expect(tools).toHaveLength(2);
+      expect(tools[1]).toMatchObject({ content: JSON.stringify({ proposalId: "card-1" }) });
+    });
+
+    it("dedupes across rounds of the same turn", async () => {
+      const args = { name: "A", entries: [] };
+      const llm = new FakeLlm([
+        fakeToolCalls([{ name: "propose_new_list", args }]),
+        fakeToolCalls([{ name: "propose_new_list", args }]),
+        fakeText("ok"),
+      ]);
+      const runner = countingRunner();
+      const r = await runTurn({ llm, ctx, history: [], text: "x", runTool: runner.runTool });
+      expect(runner.runs()).toBe(1);
+      expect(r.proposals).toHaveLength(1);
+    });
+
+    it("keeps calls that differ in name or arguments, and never dedupes read tools", async () => {
+      const llm = new FakeLlm([
+        fakeToolCalls([
+          { name: "propose_new_list", args: { name: "A" } },
+          { name: "propose_new_list", args: { name: "B" } },
+          { name: "get_catalog", args: {} },
+          { name: "get_catalog", args: {} },
+        ]),
+        fakeText("ok"),
+      ]);
+      const runner = countingRunner();
+      const r = await runTurn({ llm, ctx, history: [], text: "x", runTool: runner.runTool });
+      expect(runner.runs()).toBe(4);
+      expect(r.proposals).toHaveLength(4);
+    });
+  });
+
   it("puts the card-event note in front of the user's text", async () => {
     const llm = new FakeLlm([fakeText("ok")]);
     await runTurn({ llm, ctx, history: [], text: "Hallo", note: "[Karten: x]", runTool: proposalRunner });

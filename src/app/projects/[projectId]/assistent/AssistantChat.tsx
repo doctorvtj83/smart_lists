@@ -19,7 +19,7 @@ import { MAX_CARD_EVENTS } from "@/lib/agent/config";
 import type { ChatMessage } from "@/lib/agent/llm/types";
 import {
   applyReplacements,
-  initialCardState,
+  cardsForTurn,
   markReported,
   toApplyRequest,
   unreportedEvents,
@@ -231,7 +231,7 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
             role: "assistant",
             text: body.reply,
             ...(proposals.length > 0
-              ? { cards: proposals.map((proposal) => ({ proposal, state: initialCardState(proposal) })) }
+              ? { cards: cardsForTurn(proposals) }
               : {}),
           },
         ];

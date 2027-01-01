@@ -592,7 +592,7 @@ describe("handleApply", () => {
   it("applies a valid body for a member", async () => {
     const list = await db.list.create({ data: { projectId, name: "Einkauf" } });
     const result = await handleApply({ db, userId: memberId }, projectId, body({ listId: list.id }));
-    expect(result).toEqual({ href: `/lists/${list.id}`, linkLabel: "Liste öffnen" });
+    expect(result).toEqual({ href: `/lists/${list.id}`, linkLabel: "Liste öffnen", name: "Einkauf", entityId: list.id });
   });
 
   it("refuses non-members with 404", async () => {

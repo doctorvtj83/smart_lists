@@ -57,6 +57,39 @@ export function buildUserMessage(text: string, note: string | null): ChatMessage
   return { role: "user", content: note ? `${note}\n\n${text}` : text };
 }
 
+/**
+ * Stable JSON: object keys sorted recursively, so two argument objects that differ only in key
+ * order serialise identically. Arrays keep their order (a different order is a different request).
+ */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/**
+ * The identity of a proposal tool call: canonical tool name + canonical arguments. The generated
+ * uuids (card id, list id, line ids) are minted INSIDE the tool, so they are not part of the args
+ * and cannot make two identical calls look different. Null for non-proposal tools (reads are
+ * cheap and idempotent; they are never deduped). Unparseable args fall back to the raw text.
+ */
+function proposalKey(call: ToolCall): string | null {
+  if (!call.name.startsWith("propose_")) return null;
+  let args: string;
+  try {
+    args = canonicalJson(JSON.parse(call.arguments));
+  } catch {
+    args = call.arguments;
+  }
+  return `${call.name}:${args}`;
+}
+
 /** What one turn produces. */
 export interface TurnResult {
   reply: string;
@@ -108,6 +141,29 @@ export async function runTurn(input: {
   const usage = input.usage ?? emptyTurnUsage();
   // Cards produced by proposal tools, collected in call order across all rounds.
   const proposals: Proposal[] = [];
+  // Proposal calls already started in THIS turn, by proposalKey. The PROMISE is stored (not the
+  // outcome) so that identical calls of one parallel round share a single execution.
+  //
+  // Why dedupe at all (owner UAT): the model sometimes issues the same propose_add_entries twice for
+  // one message. Each execution mints its own card, and applying BOTH would write the entries twice:
+  // operations.ts merges compatible quantified entries (same article and unit), so the second apply
+  // ADDS its quantities to the first's rows and "2 l Milch" silently becomes "4 l Milch".
+  const started = new Map<string, Promise<ToolOutcome>>();
+  /** Runs a tool call; a repeated proposal call reuses the first one's outcome and emits no card. */
+  const runOnce = async (call: ToolCall): Promise<ToolOutcome> => {
+    const key = proposalKey(call);
+    if (key === null) return runTool(ctx, call);
+    const first = started.get(key);
+    if (first === undefined) {
+      const run = runTool(ctx, call);
+      started.set(key, run);
+      return run;
+    }
+    // Answer THIS call id (the history needs every call answered) with the first result's content,
+    // but without the proposal: the card already exists.
+    const outcome = await first;
+    return { ...outcome, toolCallId: call.id, proposal: null };
+  };
 
   let reply: string | null = null;
   let truncated = false;
@@ -136,7 +192,7 @@ export async function runTurn(input: {
     // All calls of one round run in parallel (spec §2.4 point 2): they are independent reads, and
     // the user waits for the slowest one instead of the sum. Promise.all keeps the results in CALL
     // order, which is the order the tool messages must follow.
-    const outcomes = await Promise.all(response.toolCalls.map((call) => runTool(ctx, call)));
+    const outcomes = await Promise.all(response.toolCalls.map(runOnce));
     for (const outcome of outcomes) {
       messages.push({ role: "tool", toolCallId: outcome.toolCallId, content: outcome.content });
       if (outcome.proposal) proposals.push(outcome.proposal);

@@ -188,6 +188,19 @@ function outcomeOf(p: Proposal, result: ApplyResult | null): CardEventOutcome | 
   }
 }
 
+/**
+ * The stored cards of ONE assistant turn: each proposal in its initial state, with in-turn
+ * replacements already resolved (a card whose id a LATER card of the same turn names in `replaces`
+ * is „ersetzt“). applyReplacements on the EARLIER bubbles alone would miss this case, because the
+ * replaced card is not in them yet; without it both cards stay open and can both be applied.
+ */
+export function cardsForTurn(proposals: Proposal[]): StoredCard[] {
+  return applyReplacements(
+    proposals.map((proposal) => ({ proposal, state: initialCardState(proposal) })),
+    proposals,
+  );
+}
+
 /** Outcomes the model has not been told about yet (it learns them with the next user message). */
 export function unreportedEvents(cards: StoredCard[]): CardEvent[] {
   const events: CardEvent[] = [];

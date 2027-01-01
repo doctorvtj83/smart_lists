@@ -21,6 +21,14 @@ describe("SYSTEM_PROMPT", () => {
     expect(SYSTEM_PROMPT).toContain("never change anything yourself");
   });
 
+  // Owner UAT: the English word „apply“ leaked into a German reply. The prompt pins the German UI
+  // vocabulary and forbids the English verbs in user-facing text.
+  it("pins the German card vocabulary and forbids English apply/discard", () => {
+    for (const phrase of ["„Übernehmen“", "„übernehmen“", "„verwerfen“", 'Never write the English words "apply" or "discard"']) {
+      expect(SYSTEM_PROMPT).toContain(phrase);
+    }
+  });
+
   it("names get_project_overview as the source of today's date", () => {
     expect(SYSTEM_PROMPT).toMatch(/get_project_overview[^.]*today/);
   });

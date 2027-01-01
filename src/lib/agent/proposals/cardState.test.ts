@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyReplacements,
+  cardsForTurn,
   hasSomethingToApply,
   initialCardState,
   markReported,
@@ -158,6 +159,18 @@ describe("unreportedEvents / markReported", () => {
     ]);
     const marked = markReported(cards, ["p1", "p2"]);
     expect(unreportedEvents(marked)).toEqual([]);
+  });
+});
+
+describe("cardsForTurn", () => {
+  it("marks a card replaced by a later card of the SAME turn as „ersetzt“", () => {
+    const first: Proposal = { ...catalog, id: "a1" };
+    const second: Proposal = { ...catalog, id: "a2", replaces: "a1" };
+    const cards = cardsForTurn([first, second]);
+    expect(cards.map((c) => [c.proposal.id, c.state.status])).toEqual([["a1", "replaced"], ["a2", "open"]]);
+  });
+  it("leaves unrelated cards open", () => {
+    expect(cardsForTurn([newList, catalog]).map((c) => c.state.status)).toEqual(["open", "open"]);
   });
 });
 
