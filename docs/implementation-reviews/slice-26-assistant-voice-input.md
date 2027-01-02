@@ -103,6 +103,16 @@ or the agent prompt, and the model still sees only the text the user chose to se
 - **`useMemo` deps** are `[projectId, setDraft, voiceEpoch]`, not the plan's `[projectId]`: the React Compiler lint rule errors otherwise; `setDraft` is stable, so behaviour is identical.
 - **Final-review fix:** *Neuer Chat* ends a running dictation via `voiceEpoch`; an empty recording is no-speech without a request.
 - **First calibration data (spike):** one 10 s iPhone recording = 237 938 B (AAC/MP4, ≈ 1.4 MB/min), 834 ms transcription, $0.000245 (≈ $0.0015/min). `MAX_AUDIO_BYTES` = 2 MiB covers 60 s plus 40 % headroom and stays under Vercel's 4.5 MB body limit. Compare with production `agent_transcribe` lines after the merge.
+- **Pre-merge check through our own route (2027-01-02, local dev server, `uat-owner`, real OpenRouter key):** the raw body was POSTed straight to `POST /api/projects/<id>/agent/transcribe`, so this covers the server half (session, membership, multipart form, `.m4a` file name, `data_collection: deny`, response parsing, log line), not in-browser recording.
+
+  | Input | Answer | Round trip | `agent_transcribe` log line |
+  |---|---|---|---|
+  | The spike's iPhone recording, 237 938 B `audio/mp4` | 200 `{"text":"Setz Milch, zwei Packungen Quark und fünfhundert Gramm Hackfleisch auf die Einkaufsliste."}` (exact) | 2.4 s (cold dev route) | `outcome ok, bytes 237938, durationMs 1457, promptTokens 100, completionTokens 25` |
+  | 3 s of generated 16 kHz silence, 96 044 B `audio/wav` | 200 `{"text":""}` → the client shows *Nichts verstanden* | 0.5 s | `outcome ok, bytes 96044, durationMs 465, promptTokens 30, completionTokens 2` |
+  | Recording without a session cookie | 307 to `/login` (the proxy; `postTranscription` treats the redirect as a failure) | — | none |
+  | `text/plain` body | 415 `Format nicht unterstützt` | — | none |
+
+  The log lines held numbers only (no transcript), and the dev server logged no errors. The cost was a fraction of a cent.
 
 **Known limits and deferred minors**
 
@@ -110,7 +120,7 @@ or the agent prompt, and the model still sees only the text the user chose to se
 - Calibration rests on one recording of one speaker; the silence sample was synthetic.
 - Deferred (ledger): `fake.ts` `emitState("idle")` does not end the session; a throwing `onTranscript` skips `finish()`; `recorder.ts` start guard is weaker than `isSupported` (a synchronously throwing `getUserMedia` would escape); MIME-essence parsing is duplicated three times; `createVoiceInput` has no test (jsdom has no `MediaRecorder`); `MicButton`'s `onState` is not gated after cancel; the log test should pin exact keys; two Task 5 tests are weak (pairwise order only; "hides the mic" passes before the wiring and is a regression guard).
 
-**Desktop UAT (dev, headless Chromium, `uat-owner`), performed:** `/projects/<id>/assistent` shows, in order, *Foto hinzufügen*, *Spracheingabe*, the *Nachricht* textbox, *Senden* (disabled). Tapping the mic without a microphone showed the alert *Spracheingabe gerade nicht verfügbar.* under the button; the page stayed usable. **Not performed:** real recording/transcription (no microphone headless).
+**Desktop UAT (dev, headless Chromium, `uat-owner`), performed:** `/projects/<id>/assistent` shows, in order, *Foto hinzufügen*, *Spracheingabe*, the *Nachricht* textbox, *Senden* (disabled). Tapping the mic without a microphone showed the alert *Spracheingabe gerade nicht verfügbar.* under the button; the page stayed usable. **Not performed:** real in-browser recording (no microphone headless). The server transcription itself was checked against the real API (see "Pre-merge check" above).
 
 **iPhone checklist — pending — owner, on production after merge** (path B needs the OpenRouter key, which previews do not have):
 
