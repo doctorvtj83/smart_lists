@@ -200,6 +200,9 @@ export default async function CatalogPage({ params }: Props) {
       const done = await addArticleToList(prisma, { projectId, catalogItemId, listId, itemId });
       result = addToListSuccessResult(listId, done);
     } catch (error) {
+      // Revalidate on the error path too: after `listGone` the cached openLists still contains
+      // the dead list and it would reappear when the sheet is reopened.
+      revalidatePath(`/projects/${projectId}/katalog`);
       return addToListErrorResult(error);
     }
     revalidatePath(`/projects/${projectId}/katalog`);

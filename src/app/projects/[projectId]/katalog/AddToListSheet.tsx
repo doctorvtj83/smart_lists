@@ -31,8 +31,11 @@ type AddToListSheetProps = {
   onAdd: (listId: string, itemId: string) => Promise<AddToListResult>;
 };
 
-/** Shown when the call itself throws (dropped connection, server crash): no server copy exists. */
-const GENERIC_ERROR = "Hinzufügen fehlgeschlagen. Bitte versuche es noch einmal.";
+/**
+ * Shown when the call itself throws (dropped connection, server crash): no server copy exists.
+ * Exported so the star action in CatalogBrowser can reuse the same wording for a thrown call.
+ */
+export const GENERIC_ERROR = "Hinzufügen fehlgeschlagen. Bitte versuche es noch einmal.";
 
 /**
  * „Zu Liste hinzufügen": the picker that puts a catalog article on one of the open lists (spec §3).

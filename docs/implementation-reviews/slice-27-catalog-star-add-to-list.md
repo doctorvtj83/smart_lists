@@ -61,7 +61,8 @@ const [shownArticles, setOptimisticFavorite] = useOptimistic(articles, (current,
 ```
 The optimistic layer runs over the *whole* catalog, not the filtered slice, so a star stays correct
 while the search filter changes. When the transition ends React falls back to the prop: the
-revalidated server truth on success, the unchanged prop on failure — rollback by construction.
+revalidated server truth on success, the unchanged prop on failure — rollback by construction for
+an `{ ok: false }` result; a call that throws is caught and shown as a generic inline error.
 
 ```ts
 startTransition(async () => {

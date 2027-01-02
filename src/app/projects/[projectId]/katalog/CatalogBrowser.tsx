@@ -14,7 +14,7 @@ import { normalizeName } from "@/lib/catalog/normalize";
 import { formatArticleDefaults } from "@/lib/format/plural";
 import type { RecipeLabels } from "@/lib/recipes/labels";
 import type { ActiveListSummary } from "@/lib/lists/summaries";
-import { AddToListSheet } from "./AddToListSheet";
+import { AddToListSheet, GENERIC_ERROR } from "./AddToListSheet";
 import { CatalogEditPanel } from "./CatalogEditPanel";
 import {
   CATALOG_FORM_IDLE,
@@ -229,7 +229,15 @@ export function CatalogBrowser({
     // optimistic value alive until the awaited action (and its revalidation) is done.
     startTransition(async () => {
       setOptimisticFavorite({ id: article.id, isFavorite: next });
-      const result = await setFavoriteAction(article.id, next);
+      // A THROWN call (dropped connection, expired session, member removed mid-session) would
+      // otherwise go to window.reportError and the star would snap back with no explanation; catch
+      // it and present it as a generic inline error, like AddToListSheet does (spec F1).
+      let result: FavoriteActionResult;
+      try {
+        result = await setFavoriteAction(article.id, next);
+      } catch {
+        result = { ok: false, error: GENERIC_ERROR };
+      }
       if (!result.ok) {
         // After an await React no longer knows it is inside the transition, so the update is
         // wrapped again (React 19 docs: "updates after await must be wrapped").
@@ -251,7 +259,9 @@ export function CatalogBrowser({
   const addToList = async (article: CatalogArticle, listId: string, itemId: string) => {
     const result = await addToListAction(article.id, listId, itemId);
     if (result.ok) {
-      setAddForId(null);
+      // Functional update: the user may have cancelled while this add was pending and opened a
+      // DIFFERENT article's sheet; only close the sheet if it is still this article's.
+      setAddForId((current) => (current === article.id ? null : current));
       setBanner((previous) => ({
         key: (previous?.key ?? 0) + 1,
         // The two outcomes must read differently (spec §3.4): a merge did not add a new entry.

@@ -305,6 +305,21 @@ describe("CatalogBrowser — favorite star (Slice 27)", () => {
     );
   });
 
+  it("rolls the star back and shows a generic error when the action throws", async () => {
+    const setFavoriteAction = vi.fn(async (): Promise<FavoriteActionResult> => {
+      throw new Error("network down");
+    });
+    renderBrowser({ setFavoriteAction });
+
+    await userEvent.click(screen.getByRole("button", { name: "Milch als Favorit markieren" }));
+
+    expect(await screen.findByText(/fehlgeschlagen/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Milch als Favorit markieren" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
   // The optimistic state covers the WHOLE catalog, not only the filtered slice on screen.
   it("keeps the star right across a search filter", async () => {
     const pending = deferred<FavoriteActionResult>();
@@ -381,6 +396,30 @@ describe("CatalogBrowser — add to list (Slice 27)", () => {
       "href",
       `/lists/${openLists[0].id}`,
     );
+  });
+
+  it("keeps another article's sheet open when a cancelled add succeeds late", async () => {
+    const pending = deferred<AddToListResult>();
+    renderBrowser({ addToListAction: () => pending.promise });
+
+    // Start an add for Milch, then cancel while it is still pending.
+    await userEvent.click(screen.getByRole("button", { name: "Milch zu einer Liste hinzufügen" }));
+    await userEvent.click(screen.getByRole("button", { name: /Wocheneinkauf/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+    // Open Nudeln's sheet, then let Milch's add finish.
+    await userEvent.click(screen.getByRole("button", { name: "Nudeln zu einer Liste hinzufügen" }));
+    await act(async () =>
+      pending.resolve({
+        ok: true,
+        listId: openLists[0].id,
+        listName: "Wocheneinkauf",
+        outcome: "added",
+        mergeMessage: null,
+      }),
+    );
+
+    const sheet = screen.getByRole("dialog", { name: "Zu Liste hinzufügen" });
+    expect(within(sheet).getByText("Nudeln")).toBeInTheDocument();
   });
 
   it("tells a merge apart from a fresh add", async () => {
