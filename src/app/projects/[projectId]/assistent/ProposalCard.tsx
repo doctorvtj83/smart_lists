@@ -42,6 +42,17 @@ function headerText(p: Proposal): string {
   }
 }
 
+/**
+ * The muted hint of a favorites line that needs no action (`note` only exists on `FavoriteLine`).
+ * Why a helper: `renderLine` serves every kind, so the note is read through a narrowed cast (other kinds have none).
+ */
+function favoriteNote(line: ProposalLine): string | null {
+  const note = (line as { note?: "already_favorite" | "not_favorite" | null }).note;
+  if (note === "already_favorite") return "schon Favorit";
+  if (note === "not_favorite") return "kein Favorit";
+  return null;
+}
+
 /** „2 l" / „500 g" / „3" / „" — quantity and unit the way the list rows print them. */
 function formatAmount(line: ProposalLine): string {
   if (line.quantity === null) return "";
@@ -82,6 +93,8 @@ export function ProposalCard({ card, onChange, onApply }: ProposalCardProps) {
           <span className={styles.lineName}>{shownName}</span>
           {amount ? <span className={styles.amount}>{amount}</span> : null}
         </span>
+        {/* Favorites only: why the line starts switched off (spec §4.2). Muted, it is information, not an action. */}
+        {favoriteNote(line) ? <span className={styles.note}>{favoriteNote(line)}</span> : null}
         {/* Badge logic (A9): existing articles show nothing, new ones „neu", near-misses a tap target. */}
         {switched || line.badge.kind === "existing" ? null : line.badge.kind === "new" ? (
           <Badge>neu</Badge>
