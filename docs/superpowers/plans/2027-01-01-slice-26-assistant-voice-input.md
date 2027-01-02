@@ -294,7 +294,7 @@ The OpenRouter part costs a little real money.
   `emitTranscript(text)`, `emitError(code)`, `emitState(state)`. Each driver acts on the current
   session and honours the session contract.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 describe("appendTranscript", () => {
@@ -324,12 +324,12 @@ it("has the three German error messages", () => {
 });
 ```
 
-- [ ] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run src/lib/agent/voice`. Expected: FAIL (modules missing).
-- [ ] **Step 3: Implement** the three files and append the config block (`VOICE_LANG`, `VOICE_MAX_RECORDING_MS`, each
+- [x] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run src/lib/agent/voice`. Expected: FAIL (modules missing).
+- [x] **Step 3: Implement** the three files and append the config block (`VOICE_LANG`, `VOICE_MAX_RECORDING_MS`, each
   with a why-comment). `appendTranscript` collapses inner whitespace to single spaces. A separator is
   added only when the draft does not already end in whitespace, and the result is cut with `.slice(0, max)`.
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): voice input port and transcript merging`.
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): voice input port and transcript merging`.
 
 ---
 
@@ -435,7 +435,7 @@ it("reports unavailable when start() throws", () => {});
   the body**; `requireUserId()`; `await params`; `new Uint8Array(await request.arrayBuffer())`;
   `handleTranscribe(...)`; JSON; `toErrorResponse` in catch. It is a thin adapter with no test of its own, as in Slice 23.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 it("transcribes for a member and trims the text", async () => {
@@ -457,10 +457,10 @@ it("maps the MIME essence to a file name the endpoint accepts", () => { /* mp4 a
 // createOpenRouterTranscriber with an injected fetch: 2xx { text, usage } → TranscribeResult; 2xx { text: "" } → text ""; 5xx / abort → LlmUnavailableError
 ```
 
-- [ ] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run src/lib/agent/voice/transcribe.test.ts src/lib/agent/voice/openrouterTranscriber.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** the four files and extend the config block.
-- [ ] **Step 4: Run the same command.** Expected: PASS. Then `npm run build` → exit 0, with `ƒ /api/projects/[projectId]/agent/transcribe` listed.
-- [ ] **Step 5: Commit** `feat(agent): server transcription route`.
+- [x] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run src/lib/agent/voice/transcribe.test.ts src/lib/agent/voice/openrouterTranscriber.test.ts`. Expected: FAIL.
+- [x] **Step 3: Implement** the four files and extend the config block.
+- [x] **Step 4: Run the same command.** Expected: PASS. Then `npm run build` → exit 0, with `ƒ /api/projects/[projectId]/agent/transcribe` listed.
+- [x] **Step 5: Commit** `feat(agent): server transcription route`.
 
 ---
 
@@ -495,7 +495,7 @@ it("maps the MIME essence to a file name the endpoint accepts", () => { /* mp4 a
   POSTs the raw Blob to `/api/projects/${projectId}/agent/transcribe` with `content-type: audio.type` and returns
   `body.text`.
 
-- [ ] **Step 1: Write the failing tests** with a fake `getUserMedia` (a controllable promise, tracks with a `stop`
+- [x] **Step 1: Write the failing tests** with a fake `getUserMedia` (a controllable promise, tracks with a `stop`
   spy) and a fake `MediaRecorder` class (`start`, `stop` → emits `dataavailable` then `stop`):
 
 ```ts
@@ -516,10 +516,10 @@ it("posts the raw audio with its content type and returns the text", async () =>
 it("throws on a non-ok status and on a redirect to /login", async () => {});
 ```
 
-- [ ] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run src/lib/agent/voice/recorder.test.ts src/lib/agent/voice/transcribeClient.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** the three files.
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): recorder voice backend`.
+- [x] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run src/lib/agent/voice/recorder.test.ts src/lib/agent/voice/transcribeClient.test.ts`. Expected: FAIL.
+- [x] **Step 3: Implement** the three files.
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): recorder voice backend`.
 
 ---
 
@@ -550,7 +550,7 @@ it("throws on a non-ok status and on a redirect to /login", async () => {});
   padding with `margin-left: -8px`, so the mic simply follows it with the bar's 8 px gap. (`AssistantChat` always passes a photo slot, so
   the mic is never the first item in practice.) Composer's rules stay untouched.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 it("renders nothing when voice is unsupported", () => { /* new FakeVoiceInput(false) → no button "Spracheingabe" */ });
@@ -568,10 +568,10 @@ it("is disabled while transcribing", () => { /* emitState("transcribing") → "W
 it("cancels the session when disabled turns true and on unmount", () => { /* rerender disabled → cancels 1; unmount → no throw */ });
 ```
 
-- [ ] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run "src/app/projects/[projectId]/assistent/MicButton.test.tsx" src/test/touch-targets.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** `MicButton.tsx` and `MicButton.module.css`, and add the touch-target line.
-- [ ] **Step 4: Run the same command.** Expected: PASS.
-- [ ] **Step 5: Commit** `feat(agent): mic button`.
+- [x] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run "src/app/projects/[projectId]/assistent/MicButton.test.tsx" src/test/touch-targets.test.ts`. Expected: FAIL.
+- [x] **Step 3: Implement** `MicButton.tsx` and `MicButton.module.css`, and add the touch-target line.
+- [x] **Step 4: Run the same command.** Expected: PASS.
+- [x] **Step 5: Commit** `feat(agent): mic button`.
 
 ---
 
@@ -586,7 +586,7 @@ it("cancels the session when disabled turns true and on unmount", () => { /* rer
 - Consumes: `MicButton`, `MicButtonVoice`, `createVoiceInput`, `appendTranscript`.
 - Produces: `Composer` gains `voice?: MicButtonVoice`. Without it the composer renders exactly as before.
 
-- [ ] **Step 1: Write the failing tests.** `vi.mock("@/lib/agent/voice/createVoiceInput", …)` returns one shared
+- [x] **Step 1: Write the failing tests.** `vi.mock("@/lib/agent/voice/createVoiceInput", …)` returns one shared
   `FakeVoiceInput`. Render `AssistantChat` as `AssistantChat.photo.test.tsx` does (same wrapper and stubs; it also has the
   `usePhotoAttachment` setup this screen now needs). Its fetch stubs answer `{ reply, proposals: [], history }`.
 
@@ -606,10 +606,10 @@ it("leaves the existing A11 button list in AssistantChat.test.tsx green (drawer,
 });
 ```
 
-- [ ] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run "src/app/projects/[projectId]/assistent"`. Expected: the new file FAILs and the existing Composer/AssistantChat tests PASS.
-- [ ] **Step 3: Implement** the Composer and AssistantChat hunks.
-- [ ] **Step 4: Run** `flock /tmp/smart-lists-test-db.lock npm test`, `npm run lint`, `npm run build`. Expected: all green, exit 0.
-- [ ] **Step 5: Commit** `feat(agent): voice input in the assistant composer`.
+- [x] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run "src/app/projects/[projectId]/assistent"`. Expected: the new file FAILs and the existing Composer/AssistantChat tests PASS.
+- [x] **Step 3: Implement** the Composer and AssistantChat hunks.
+- [x] **Step 4: Run** `flock /tmp/smart-lists-test-db.lock npm test`, `npm run lint`, `npm run build`. Expected: all green, exit 0.
+- [x] **Step 5: Commit** `feat(agent): voice input in the assistant composer`.
 
 ---
 
@@ -621,7 +621,7 @@ it("leaves the existing A11 button list in AssistantChat.test.tsx green (drawer,
   this plan (tick boxes, mark the skipped path). Path B only: `AGENTS.md`, one sentence after the Slice 23
   line (the transcription model is `TRANSCRIBE_MODEL` in `src/lib/agent/config.ts`, and it needs no extra env var).
 
-- [ ] **Step 1: Desktop UAT on dev** (AGENTS.md *Signed-in UAT*, `owner`, Playwright). Check: the mic button sits left
+- [x] **Step 1: Desktop UAT on dev** (AGENTS.md *Signed-in UAT*, `owner`, Playwright). Check: the mic button sits left
   of the field in Chromium. Voice itself cannot be driven headless, so report it as not performed.
 - [ ] **Step 2: Turn the draft PR into the slice PR** (push; the preview rebuilds). **Owner on the iPhone (by hand)**,
   because the real mic needs the real device. Path A works on the preview without a key. Path B needs a key: run
@@ -636,10 +636,10 @@ it("leaves the existing A11 button list in AssistantChat.test.tsx green (drawer,
   (g) stay silent → *Nichts verstanden — bitte noch einmal.*;
   (h) flight mode → *Spracheingabe gerade nicht verfügbar.*;
   (i) path B: the production log shows `agent_transcribe` lines with numbers only.
-- [ ] **Step 3: Write the implementation review** (the five AGENTS.md sections). Include the spike decision, the
+- [x] **Step 3: Write the implementation review** (the five AGENTS.md sections). Include the spike decision, the
   §2.2 deviation if path B was taken (open decision 2), and in path B the measured bytes, latency and tokens per
   transcription as the first calibration data.
-- [ ] **Step 4: Update the meta plan:** row 26 gets the plan link and its status. Add one log entry on top of the
+- [x] **Step 4: Update the meta plan:** row 26 gets the plan link and its status. Add one log entry on top of the
   progress log. Commit `docs: slice 26 implementation review`.
 - [ ] **Step 5: PR description.** There is no migration. Path A: no env change. Path B: the new route, and the fact
   that the OpenRouter key's credit limit now covers transcription too. Plus the expected rebase notes below.
