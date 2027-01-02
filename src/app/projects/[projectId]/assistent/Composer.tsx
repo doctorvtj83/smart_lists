@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { ArrowUp } from "lucide-react";
 import { Icon } from "@/components/ui/Icon";
 import { MAX_USER_MESSAGE_CHARS } from "@/lib/agent/config";
+import { MicButton, type MicButtonVoice } from "./MicButton";
 import { PhotoButton, type PhotoSlot } from "./PhotoButton";
 import styles from "./Composer.module.css";
 
@@ -15,16 +16,19 @@ type ComposerProps = {
   disabled: boolean;
   /** The photo attachment (Slice 25); absent = no photo button. */
   photo?: PhotoSlot;
+  /** Slice 26: speech-to-text into this field; absent = no mic button. */
+  voice?: MicButtonVoice;
 };
 
 /**
  * The chat's text field and send button, fixed at the bottom of the screen (spec §8).
  *
  * A controlled component: the text lives in AssistantChat, because a failed send must put the text
- * BACK into the field (§6.1). The photo button (Slice 25) sits left of the field; the mic
- * button (Slice 26) joins it later.
+ * BACK into the field (§6.1). The photo button (Slice 25) and the mic button (Slice 26) sit left of
+ * the field, in that order; the mic renders only when a `voice` prop is passed (and the device
+ * supports it, which MicButton checks itself).
  */
-export function Composer({ value, onChange, onSend, disabled, photo }: ComposerProps) {
+export function Composer({ value, onChange, onSend, disabled, photo, voice }: ComposerProps) {
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   // A photo alone is a message (plan Open decision 2): the text may be empty when one is attached.
   const canSend = !disabled && (value.trim().length > 0 || Boolean(photo?.attached));
@@ -50,6 +54,8 @@ export function Composer({ value, onChange, onSend, disabled, photo }: ComposerP
   return (
     <div className={styles.composer}>
       {photo && <PhotoButton {...photo} disabled={disabled} />}
+      {/* Slice 26: the mic sits between the photo button and the field; canSend is unaffected by it. */}
+      {voice && <MicButton voice={voice} disabled={disabled} />}
       <textarea
         ref={fieldRef}
         className={styles.input}

@@ -99,6 +99,8 @@ const CONTROLS: Array<{ file: string; selector: string }> = [
   // The applied card's result link and the name's InlineEdit resting button (widened locally).
   { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".resultLink" },
   { file: "src/app/projects/[projectId]/assistent/ProposalCard.module.css", selector: ".name button" },
+  // The assistant's mic button (Slice 26): a 44px circle left of the text field.
+  { file: "src/app/projects/[projectId]/assistent/MicButton.module.css", selector: ".mic" },
 ];
 
 describe("touch targets", () => {

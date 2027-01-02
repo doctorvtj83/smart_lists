@@ -179,6 +179,40 @@ export const PHOTO_JPEG_QUALITIES: readonly number[] = [0.8, 0.65, 0.5];
  */
 export const PHOTO_MAX_DATA_URL_CHARS = 1_500_000;
 
+// --- Slice 26: voice input ---
+
+/**
+ * The language the speech is transcribed in (decision A12). The product is German, and naming the
+ * language up front avoids the recogniser guessing wrong on short phrases like article names.
+ */
+export const VOICE_LANG = "de-DE";
+/**
+ * A recording stops by itself after this long (open decision 4). Bounds the audio size (a minute is
+ * well below the upload limit) and protects against a mic left open by accident.
+ */
+export const VOICE_MAX_RECORDING_MS = 60_000;
+
+// Path B (server transcription, Task 3B-1). Values calibrated in docs/agent/slice-26-spike.md.
+
+/**
+ * The OpenRouter model that turns a recording into text (open decision 2). A code constant, like
+ * AGENT_MODEL, not an env var. Spike ("Calibrated values for path B"): transcribes the German test
+ * phrases exactly, answers "" on silence, costs about $0.0015 per minute of audio.
+ */
+export const TRANSCRIBE_MODEL = "openai/gpt-4o-mini-transcribe";
+/**
+ * Largest recording the transcribe route accepts. Spike: iOS records AAC/MP4 at about 1.4 MB per
+ * minute, so a VOICE_MAX_RECORDING_MS session is about 1.43 MB. Stays under Vercel's 4.5 MB request
+ * body limit, and is independent of MAX_REQUEST_BYTES (which Slice 25 sized for photos).
+ */
+export const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
+/**
+ * How long the route waits for OpenRouter before giving up (-> 502). Below the route's
+ * `maxDuration = 30` (a literal there, because Next reads it statically) so our error beats the
+ * platform's timeout.
+ */
+export const TRANSCRIBE_TIMEOUT_MS = 20_000;
+
 // ---------------------------------------------------------------------------
 // Environment
 // ---------------------------------------------------------------------------

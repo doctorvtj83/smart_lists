@@ -1,0 +1,68 @@
+/* The mic button of the composer (Slice 26). Tokens only; Composer.module.css stays untouched. */
+
+/* Wrapper: anchors the error message to the button; one flex item of the composer bar. */
+.wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+/* A 44px circle (registered in src/test/touch-targets.test.ts). NO negative left margin: the photo
+   button is first in the bar and already pulls itself into the composer's 14px padding, so the mic
+   simply follows it with the bar's 8px gap. */
+.mic {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--color-text-secondary);
+  background: none;
+  border: none;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.mic:disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
+/* Recording: the filled danger-colored (red) circle tells the user the microphone is live. */
+.listening {
+  color: var(--color-on-accent);
+  background: var(--color-danger);
+}
+
+/* Error text, anchored ABOVE the bar (the bar is a non-wrapping flex row, so an in-flow message
+   would squeeze the text field). */
+.alert {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: max-content;
+  max-width: 70vw;
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-danger);
+}
+
+/* The transcribing spinner. */
+.spin {
+  animation: mic-spin 1s linear infinite;
+}
+
+@keyframes mic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

@@ -18,6 +18,7 @@ The repository now contains the Slice 1 Next.js App Router implementation. The h
 
 Environment variables: see `.env.example` (`DATABASE_URL`, `AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`).
 The project assistant (Slice 23) needs `OPENROUTER_APP_API_KEY` and is hidden (nav entry gone, route 404) without it; the model is `AGENT_MODEL` in `src/lib/agent/config.ts`, not an env var. `npx tsx scripts/agent-spike.ts` re-checks a model against the real API (costs a little).
+Voice input in the assistant (Slice 26) transcribes on the server through the same OpenRouter key; the model is `TRANSCRIBE_MODEL` in `src/lib/agent/config.ts`, so it needs no extra env var.
 Tests additionally need `.env.test` with the `DATABASE_URL` of the Neon `test` branch — see `.env.test.example`.
 
 **Never copy `.env`'s `DATABASE_URL` into `.env.test` to unblock a failing `npm test`.** Every DB test truncates all core tables in `beforeEach` (`src/test/reset-db.ts`); running that against the dev branch silently destroys real data. If `.env.test` is missing in a fresh environment, get the actual Neon `test`-branch URL from the project owner or the Neon console — never reuse `.env`'s. `src/test/global-setup.ts` refuses to run migrations if the two match, so this mistake now fails loudly instead of silently.
