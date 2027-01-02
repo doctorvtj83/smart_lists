@@ -13,7 +13,7 @@ records with `MediaRecorder` (AAC in MP4 on iOS) and sends the audio to a new ro
 `POST /api/projects/[projectId]/agent/transcribe`, which transcribes it through OpenRouter.
 
 **Tech Stack:** Next.js 16 App Router (client components; in path B one Route Handler), TypeScript,
-Web Speech API (path A) / MediaRecorder + `openai` package against OpenRouter (path B),
+Web Speech API (path A) / MediaRecorder + `fetch`/`FormData` against OpenRouter's `/audio/transcriptions` (path B),
 Vitest + Testing Library (jsdom), Prisma/Neon test DB (path B membership tests only).
 
 **Spec:** [docs/superpowers/specs/2026-12-30-smart-lists-agent-design.md](../specs/2026-12-30-smart-lists-agent-design.md):
@@ -47,11 +47,22 @@ that reality; the differences from the original text are:
 - **Path B reuses `contentLengthExceeds`** from `src/lib/agent/bodyLimit.ts` (Slice 24) for the early
   413, instead of a hand-written header check.
 
+## Spike outcome (2027-01-02): path B, over the transcription endpoint
+
+[docs/agent/slice-26-spike.md](../../agent/slice-26-spike.md) decided **path B**. Web Speech in the
+installed PWA delivered text in only 6 of 17 starts. Sessions often did not end on their own and lost
+everything. The owner confirmed (2027-01-02) one deviation from the text below as first written:
+Task 3B-1 talks to OpenRouter's **multipart `POST /api/v1/audio/transcriptions`** with
+`openai/gpt-4o-mini-transcribe`, not to a chat completion with an `input_audio` part. Why: it was the
+only option that was exact on the iPhone recording *and* returned an empty text on silence. The
+Gemini chat models dropped „Milch" and invented sentences on silence. Task 3A is skipped, and
+Tasks 3B-1/3B-2 below already describe the endpoint.
+
 ## Open decisions for the owner
 
 I chose the option the spec leans to for each item below. Confirm or overrule before Task 2.
 
-1. **Which backend** is decided by the spike (Task 1), using the rule given there. If Web Speech works
+1. *(Resolved 2027-01-02: path B, see "Spike outcome" above.)* **Which backend** is decided by the spike (Task 1), using the rule given there. If Web Speech works
    in the installed PWA, **path A** wins: no server code, no cost, nothing new sent to OpenRouter.
    If neither path works, the slice stops after Task 1. iOS keyboard dictation is still available in
    the text field either way.
@@ -85,8 +96,8 @@ I chose the option the spec leans to for each item below. Confirm or overrule be
   of the constants** (after `// --- Slice 25: photo input ---`, before `// Environment`), headed
   `// --- Slice 26: voice input ---`. Start values: `VOICE_LANG = "de-DE"`
   (A12), `VOICE_MAX_RECORDING_MS = 60_000`. Path B adds `TRANSCRIBE_MODEL` (from the spike),
-  `MAX_AUDIO_BYTES = 2 * 1024 * 1024` (placeholder; the spike measures bytes per minute, and it
-  must stay under Vercel's 4.5 MB request body limit; it is independent of `MAX_REQUEST_BYTES`, which
+  `MAX_AUDIO_BYTES = 2 * 1024 * 1024` (kept after the spike: iOS records ≈ 1.4 MB per minute, so a
+  60 s session is ≈ 1.43 MB; it must stay under Vercel's 4.5 MB request body limit; it is independent of `MAX_REQUEST_BYTES`, which
   Slice 25 raised to 2 MiB for photos) and `TRANSCRIBE_TIMEOUT_MS = 20_000`.
 - The transcript in the field never exceeds `MAX_USER_MESSAGE_CHARS` (4 000). The textarea's
   `maxLength` does **not** cap programmatic values, so `appendTranscript` caps the text itself.
@@ -187,7 +198,7 @@ The OpenRouter part costs a little real money.
 - Produces: the decision line in `docs/agent/slice-26-spike.md`:
   `**Decision:** path A (Web Speech)` | `path B (server transcription, model <id>, format <fmt>)` | `stop`.
 
-- [ ] **Step 1: Write the probe page** `public/voice-spike.html`. It is plain HTML with inline JS and
+- [x] **Step 1: Write the probe page** `public/voice-spike.html`. It is plain HTML with inline JS and
   no framework, because the file must stay self-contained. The proxy matcher's `.*\..*` exclusion
   serves it without a login. Its `<head>` has `<link rel="manifest" href="/voice-spike.webmanifest">`
   and `<meta name="apple-mobile-web-app-capable" content="yes">`. The manifest has `display: "standalone"`,
@@ -202,7 +213,7 @@ The OpenRouter part costs a little real money.
   then a recording that shows `recorder.mimeType`, bytes, duration, a playback `<audio>` and
   *Aufnahme teilen* (`navigator.share({ files: [file] })`) so the owner can hand the file over;
   (5) *Ergebnis kopieren*: all results as one JSON to the clipboard.
-- [ ] **Step 2: Write `scripts/voice-spike.ts`** (run: `npx tsx scripts/voice-spike.ts <audio-file> [<audio-file>…]`).
+- [x] **Step 2: Write `scripts/voice-spike.ts`** (run: `npx tsx scripts/voice-spike.ts <audio-file> [<audio-file>…]`).
   It prints one line per check, `PASS|FAIL <check>: <detail>`, and never the key. Checks:
   (a) `GET https://openrouter.ai/api/v1/models`: the ids with `"audio"` in `architecture.input_modalities`
   and their audio pricing (print up to 10, cheapest first);
@@ -214,10 +225,10 @@ The OpenRouter part costs a little real money.
   `"aac"`, `"mp4"`. Print the text, the latency and the usage;
   (d) the best combination from (c) again with `provider: { data_collection: "deny" }`;
   (e) if `ffmpeg` exists in the runner, the same file as 16 kHz mono WAV (`format: "wav"`) as a control.
-- [ ] **Step 3: Push the branch and open a draft PR** so Vercel builds a preview. Title:
+- [x] **Step 3: Push the branch and open a draft PR** so Vercel builds a preview. Title:
   `Slice 26 — voice input (draft: spike probe)`. Its body says "spike probe only, do not merge". Get the
   preview URL with `vercel ls` (read-only).
-- [ ] **Step 4: Owner on the iPhone (by hand).** Give the owner these exact steps and wait for the results:
+- [x] **Step 4: Owner on the iPhone (by hand).** Give the owner these exact steps and wait for the results:
   1. Open `<preview-url>/voice-spike.html` in Safari. Log in to Vercel if the preview is protected.
   2. Share → *Zum Home-Bildschirm*, then open it **from the home screen** (check 1 must say standalone).
      If the standalone app shows the Vercel login again, log in there too (iOS keeps its own storage).
@@ -230,9 +241,9 @@ The OpenRouter part costs a little real money.
      session's file upload). If the share sheet fails, use a Voice Memo of the same phrase instead. It is
      an `.m4a`, the same AAC-in-MP4 container.
   6. *Ergebnis kopieren* and paste the JSON into the chat.
-- [ ] **Step 5: Run the script** on the owner's file(s). Expected: (a), (c) and (d) print PASS with
+- [x] **Step 5: Run the script** on the owner's file(s). Expected: (a), (c) and (d) print PASS with
   transcripts, or FAIL lines that explain why not.
-- [ ] **Step 6: Decide by this rule and write `docs/agent/slice-26-spike.md`.**
+- [x] **Step 6: Decide by this rule and write `docs/agent/slice-26-spike.md`.**
   **Path A** if, in standalone mode, check 2 is true and all three phrases come back with every article
   name and number usable, a repeated start works (after the app switch too), and errors arrive as
   codes rather than hangs. **Else path B** if (c)+(d) give usable transcripts of the iPhone file with
@@ -243,9 +254,9 @@ The OpenRouter part costs a little real money.
   every check's raw output, the permission-prompt behaviour, the offline behaviour, the privacy note
   (Web Speech on iOS may use Apple's servers; path B sends audio to the OpenRouter provider) and the
   decision line.
-- [ ] **Step 7: Delete the probe** (`git rm public/voice-spike.html public/voice-spike.webmanifest`). It
+- [x] **Step 7: Delete the probe** (`git rm public/voice-spike.html public/voice-spike.webmanifest`). It
   must not reach production.
-- [ ] **Step 8: Commit** `docs(agent): Slice 26 voice spike findings` (script + findings doc + probe removal).
+- [x] **Step 8: Commit** `docs(agent): Slice 26 voice spike findings` (script + findings doc + probe removal).
 
 ---
 
@@ -322,7 +333,7 @@ it("has the three German error messages", () => {
 
 ---
 
-### Task 3A: Path A — Web Speech backend *(only if the spike chose path A)*
+### Task 3A: Path A — Web Speech backend *(only if the spike chose path A)* — **skipped (spike: path B)**
 
 **Files:**
 - Create: `src/lib/agent/voice/webSpeech.ts`, `src/lib/agent/voice/createVoiceInput.ts`
@@ -389,24 +400,31 @@ it("reports unavailable when start() throws", () => {});
 - Produces:
   ```ts
   // transcriber.ts
-  export interface TranscribeResult { text: string; promptTokens: number; completionTokens: number }
+  export interface TranscribeResult { text: string; promptTokens: number; completionTokens: number } // from usage.input_tokens / output_tokens
   export interface Transcriber { transcribe(input: { audio: Uint8Array; mimeType: string }): Promise<TranscribeResult> }
   export class FakeTranscriber implements Transcriber { constructor(script: Array<string | Error>); readonly calls: Array<{ bytes: number; mimeType: string }> }
   // openrouterTranscriber.ts
-  export function toTranscriptionRequest(input: { audio: Uint8Array; mimeType: string }, model: string): Record<string, unknown> // pure, tested
+  export function audioFileName(mimeType: string): string // pure, tested: "audio/mp4" → "audio.m4a", "audio/webm" → "audio.webm", "audio/wav" → "audio.wav"
+  export function toTranscriptionForm(input: { audio: Uint8Array; mimeType: string }, model: string): FormData // pure, tested
   export function createOpenRouterTranscriber(env: AgentEnv): Transcriber // throws LlmUnavailableError on timeout/non-2xx
   // transcribe.ts
-  export const ALLOWED_AUDIO_TYPES: readonly string[]; // ["audio/mp4", "audio/x-m4a", "audio/aac", "audio/webm", "audio/wav"] minus what the spike rejected
+  export const ALLOWED_AUDIO_TYPES: readonly string[]; // ["audio/mp4", "audio/x-m4a", "audio/webm", "audio/wav"] (iOS records audio/mp4; raw audio/aac is neither recorded by iOS nor a format the endpoint names)
   export interface TranscribeDeps { db: PrismaClient; transcriber: Transcriber; userId: string; log?: (line: string) => void }
   export async function handleTranscribe(deps: TranscribeDeps, projectId: string, audio: Uint8Array, contentType: string | null): Promise<{ text: string }>
   export function logTranscribeUsage(entry: { projectId: string; outcome: "ok" | "unavailable" | "error"; bytes: number; durationMs: number; promptTokens: number; completionTokens: number }, log?: (line: string) => void): void
   ```
-- `toTranscriptionRequest` builds the chat-completions body the spike proved works: `model`, `messages` with the fixed
-  German instruction and the `input_audio` part (base64, the spike's `format` for the MIME type),
-  `provider: { data_collection: "deny" }`, and a small `max_tokens`. If the spike found a working
-  `/audio/transcriptions` endpoint instead, use that and pin its request shape in the test in place of this
-  one. This adapter duplicates `OPENROUTER_BASE_URL` with a comment pointing at `llm/openrouter.ts`, because
-  that file is shared with Slices 24/25 (*Parallelism notes*).
+- `toTranscriptionForm` builds the multipart form the spike proved works (spike doc, "Privacy routing"):
+  `file` (a `Blob` of the audio with the MIME essence as its type, named by `audioFileName`, because the
+  OpenAI backend infers the container from the file extension), `model`, `language` = `"de"` (A12), and
+  `provider` = `JSON.stringify({ data_collection: "deny" })` as a **string form field**. The endpoint is
+  multipart only (a JSON body is rejected), so there is no base64, no instruction prompt and no
+  `max_tokens`. `createOpenRouterTranscriber` sends it with plain `fetch` (`Authorization: Bearer <key>`,
+  `signal: AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS)`; no `content-type` header, so `fetch` sets the
+  multipart boundary). The `openai` SDK's `audio.transcriptions.create` is deliberately not used: it cannot
+  send the `provider` field. A timeout, a network error or a non-2xx → `LlmUnavailableError`; a 2xx
+  answer's `text` (possibly `""`, which is what silence gives) plus `usage.input_tokens`/`output_tokens`
+  (0 when absent) → `TranscribeResult`. This adapter duplicates `OPENROUTER_BASE_URL` with a comment
+  pointing at `llm/openrouter.ts`, because that file is shared with Slices 24/25 (*Parallelism notes*).
 - `handleTranscribe` order: empty audio → `ApiError(400, "Keine Aufnahme")`; `audio.byteLength > MAX_AUDIO_BYTES` →
   `ApiError(413, "Aufnahme zu lang")`; the content type without parameters is not in `ALLOWED_AUDIO_TYPES` →
   `ApiError(415, "Format nicht unterstützt")`; `requireMembership`; `transcribe`; then log. `LlmUnavailableError` →
@@ -428,13 +446,15 @@ it("transcribes for a member and trims the text", async () => {
 });
 it("answers a non-member with 404 and never calls the transcriber", async () => {});
 it("rejects empty (400), oversized (413) and non-audio (415) bodies before the membership check", async () => {});
-it("accepts a content type with codec parameters", async () => { /* "audio/webm;codecs=opus" */ });
+it("accepts a content type with codec parameters", async () => { /* "audio/webm;codecs=opus" and iOS's exact "audio/mp4; codecs=mp4a.40.2" (with a space) */ });
 it("maps a provider failure to 502 with the German message and logs outcome unavailable", async () => {});
 it("logs numbers only, never the transcript", async () => {
   // log line parses to { event: "agent_transcribe", outcome: "ok", bytes: 1000, ... } and does not contain "Milch"
 });
 // openrouterTranscriber.test.ts
-it("builds an input_audio request with data_collection deny and the spike's format", () => {});
+it("builds a multipart form: file named audio.m4a with type audio/mp4, model, language de, provider data_collection deny", () => {});
+it("maps the MIME essence to a file name the endpoint accepts", () => { /* mp4 and x-m4a → .m4a, webm → .webm, wav → .wav */ });
+// createOpenRouterTranscriber with an injected fetch: 2xx { text, usage } → TranscribeResult; 2xx { text: "" } → text ""; 5xx / abort → LlmUnavailableError
 ```
 
 - [ ] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run src/lib/agent/voice/transcribe.test.ts src/lib/agent/voice/openrouterTranscriber.test.ts`. Expected: FAIL.
@@ -638,8 +658,8 @@ Only these hunks, all additive:
   export const VOICE_LANG = "de-DE";              // + why-comment (A12)
   export const VOICE_MAX_RECORDING_MS = 60_000;   // + why-comment (open decision 4)
   // path B only (Task 3B-1):
-  export const TRANSCRIBE_MODEL = "<spike>";      // code constant, open decision 2
-  export const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // calibrated in the spike, < Vercel 4.5 MB body limit
+  export const TRANSCRIBE_MODEL = "openai/gpt-4o-mini-transcribe"; // code constant, open decision 2; spike: exact, empty on silence, ≈ $0.0015/min
+  export const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // spike: ≈ 1.4 MB per minute of iOS AAC/MP4; < Vercel 4.5 MB body limit
   export const TRANSCRIBE_TIMEOUT_MS = 20_000;
   ```
   No existing constant changes. Tests for these live in `src/lib/agent/voice/*.test.ts`, not in `config.test.ts`.
