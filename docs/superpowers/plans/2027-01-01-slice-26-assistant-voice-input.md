@@ -322,7 +322,7 @@ it("has the three German error messages", () => {
 
 ---
 
-### Task 3A: Path A — Web Speech backend *(only if the spike chose path A)*
+### Task 3A: Path A — Web Speech backend *(only if the spike chose path A)* — **skipped (spike: path B)**
 
 **Files:**
 - Create: `src/lib/agent/voice/webSpeech.ts`, `src/lib/agent/voice/createVoiceInput.ts`
