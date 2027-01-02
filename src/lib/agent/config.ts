@@ -88,8 +88,24 @@ export const MAX_USER_MESSAGE_CHARS = 4_000;
 export const MAX_HISTORY_MESSAGES = 300;
 /** Longest content of a single history message. */
 export const MAX_HISTORY_CONTENT_CHARS = 50_000;
-/** Largest request body the agent route reads. */
-export const MAX_REQUEST_BYTES = 512 * 1024;
+/**
+ * Largest request body the agent route reads.
+ *
+ * Raised from 512 KiB to 2 MiB in Slice 25 (photo input, contract Amendment 1.3). The budget: a
+ * trimmed history <= HISTORY_TRIM_BYTES (256 KiB) + the photo <= PHOTO_MAX_DATA_URL_CHARS bytes (a
+ * data URL is ASCII) + the text <= MAX_USER_MESSAGE_CHARS * 4 bytes (the factor Slice 24's
+ * invariant uses) + 16 KiB for the JSON envelope and up to MAX_CARD_EVENTS card events
+ * = 262 144 + 1 500 000 + 16 000 + 16 384 = 1 794 528 < 2 097 152. The remaining ~300 KB is headroom
+ * for a history that trimHistory kept above its byte budget (it never drops the last turn).
+ *
+ * It is the cap of BOTH checks that read it: the route's early `contentLengthExceeds(request,
+ * MAX_REQUEST_BYTES)` and handleAgentTurn's `Buffer.byteLength(rawBody)` check. It stays below
+ * Vercel's 4.5 MB function request-body limit and the 10 MB default of Next's
+ * `proxyClientMaxBodySize` (relevant because src/proxy.ts's matcher covers /api/projects/…).
+ * A literal, not an expression: it is declared above the Slice 24/25 blocks, and a module-level
+ * const cannot reference a later one. Pinned by photo/config.test.ts.
+ */
+export const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 /** Most chat bubbles the device keeps (separate from the model's history, see deviceStore). */
 export const MAX_DISPLAY_MESSAGES = 200;
 
@@ -140,10 +156,28 @@ export const MAX_CARD_EVENT_TITLE_CHARS = 120;
  * not a content rule: the real limits are the field and line caps in parseApply, and the byte cap
  * must never be the one that rejects a legal card. Worst legal 100-line card with 50 recipe refs,
  * measured: ~59 KB as ASCII, ~139 KB with CJK text (3 bytes per character), ~259 KB when the text
- * is JSON-escaped control characters (6 bytes per character). All fit below 512 KiB, the same cap
- * as a whole agent turn request (MAX_REQUEST_BYTES). A realistic 100-line card is ~15 KiB.
+ * is JSON-escaped control characters (6 bytes per character). All fit below 512 KiB. Its own
+ * literal since Slice 25: it was the same value as MAX_REQUEST_BYTES, which Slice 25 raised to 2 MiB
+ * for photos; an apply body never carries a photo, so the abuse guard stays at 512 KiB. A realistic
+ * 100-line card is ~15 KiB.
  */
-export const MAX_APPLY_REQUEST_BYTES = MAX_REQUEST_BYTES;
+export const MAX_APPLY_REQUEST_BYTES = 512 * 1024;
+
+// --- Slice 25: photo input ---
+
+/**
+ * The JPEG quality ladder of the on-device downscaler (tried in order until the data URL fits
+ * PHOTO_MAX_DATA_URL_CHARS). 0.8 is the rung the spike measured (docs/agent/slice-25-spike.md).
+ * Image tokens do not depend on quality, so the ladder only bounds the request size.
+ */
+export const PHOTO_JPEG_QUALITIES: readonly number[] = [0.8, 0.65, 0.5];
+/**
+ * Longest accepted photo data URL, in characters (= bytes, it is ASCII). Enforced by the device
+ * (after the ladder) and by the server (`Foto zu groß`, 413). Spike: the two clean samples are
+ * ~190 000 chars at 1500 px / q0.8; the cap leaves room for a noisy photo several times larger.
+ * MAX_REQUEST_BYTES above is sized for exactly this value.
+ */
+export const PHOTO_MAX_DATA_URL_CHARS = 1_500_000;
 
 // ---------------------------------------------------------------------------
 // Environment

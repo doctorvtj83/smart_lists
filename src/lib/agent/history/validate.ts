@@ -3,6 +3,7 @@ import {
   MAX_HISTORY_CONTENT_CHARS,
   MAX_HISTORY_MESSAGES,
   MAX_USER_MESSAGE_CHARS,
+  PHOTO_MAX_DATA_URL_CHARS,
 } from "../config";
 import type { ChatMessage, ToolCall } from "../llm/types";
 
@@ -40,6 +41,11 @@ function parseMessage(raw: unknown): ChatMessage {
   const message = raw as Record<string, unknown>;
   switch (message.role) {
     case "user":
+      // A history message's content must be a STRING; an array (image parts) is refused, not parsed.
+      // The device never stores images (spec §6.1: the marker replaces the photo after its turn), so
+      // an image in the history can only be tampering, and accepting it would let one request carry
+      // up to MAX_HISTORY_MESSAGES images past the one-photo-per-message rule (decision A6).
+      // boundedString throws on any non-string, so this is the explicit, documented refusal.
       return { role: "user", content: boundedString(message.content) };
     case "tool":
       return { role: "tool", toolCallId: boundedString(message.toolCallId), content: boundedString(message.content) };
@@ -82,12 +88,52 @@ function assertWellFormed(history: ChatMessage[]): void {
   if (open.size > 0) throw new InvalidHistory();
 }
 
+/** The one photo of a turn, as the wire carries it. */
+export interface TurnImage {
+  dataUrl: string;
+}
+
+/** 400: the image is not a JPEG data URL (or is not shaped like one). */
+export const INVALID_PHOTO_MESSAGE = "Foto ungültig";
+/** 413: the image exceeds PHOTO_MAX_DATA_URL_CHARS. */
+export const PHOTO_TOO_LARGE_MESSAGE = "Foto zu groß";
+
+/** The only data-URL form the device ever sends: the downscaler always outputs JPEG. */
+const JPEG_DATA_URL_PREFIX = "data:image/jpeg;base64,";
+/** Standard base64 alphabet with up to two padding characters; non-empty. */
+const BASE64_PAYLOAD = /^[A-Za-z0-9+/]+={0,2}$/;
+
 /**
- * Validates one turn's request body: `{ history: ChatMessage[], message: { text: string } }`.
+ * Reads `message.image` of a turn request (Slice 25).
  *
- * Throws ApiError(400) with a German sentence. Returns the trimmed text and a rebuilt history.
+ * Returns undefined when absent (missing or null), throws ApiError 400/413 when malformed. The
+ * check order is deliberate: shape, then prefix, then the LENGTH cap, and only then the regex, so
+ * no pattern ever runs over a multi-megabyte attacker-controlled string. Extra keys are dropped
+ * (the result is rebuilt from `dataUrl` only), the same rebuild-don't-pass-through rule as
+ * parseMessage, because the request body is untrusted.
  */
-export function parseTurnRequest(body: unknown): { history: ChatMessage[]; text: string } {
+export function parseTurnImage(raw: unknown): TurnImage | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object") throw new ApiError(400, INVALID_PHOTO_MESSAGE);
+  const dataUrl = (raw as Record<string, unknown>).dataUrl;
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith(JPEG_DATA_URL_PREFIX)) {
+    throw new ApiError(400, INVALID_PHOTO_MESSAGE);
+  }
+  if (dataUrl.length > PHOTO_MAX_DATA_URL_CHARS) throw new ApiError(413, PHOTO_TOO_LARGE_MESSAGE);
+  if (!BASE64_PAYLOAD.test(dataUrl.slice(JPEG_DATA_URL_PREFIX.length))) {
+    throw new ApiError(400, INVALID_PHOTO_MESSAGE);
+  }
+  return { dataUrl };
+}
+
+/**
+ * Validates one turn's request body:
+ * `{ history: ChatMessage[], message: { text: string, image?: { dataUrl } } }`.
+ *
+ * Throws ApiError(400) with a German sentence. Returns the trimmed text, a rebuilt history and the
+ * photo when there is one. A photo alone is a message (the text may be empty then).
+ */
+export function parseTurnRequest(body: unknown): { history: ChatMessage[]; text: string; image?: TurnImage } {
   const request = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : null;
 
   let history: ChatMessage[];
@@ -103,12 +149,15 @@ export function parseTurnRequest(body: unknown): { history: ChatMessage[]; text:
   }
 
   const message = request?.message;
-  const rawText = typeof message === "object" && message !== null ? (message as Record<string, unknown>).text : undefined;
+  const fields = typeof message === "object" && message !== null ? (message as Record<string, unknown>) : undefined;
+  const rawText = fields?.text;
   const text = typeof rawText === "string" ? rawText.trim() : "";
-  if (!text) throw new ApiError(400, "Nachricht darf nicht leer sein");
+  const image = parseTurnImage(fields?.image);
+  if (!text && !image) throw new ApiError(400, "Nachricht darf nicht leer sein");
   if (text.length > MAX_USER_MESSAGE_CHARS) {
     throw new ApiError(400, `Nachricht darf höchstens ${MAX_USER_MESSAGE_CHARS} Zeichen lang sein`);
   }
 
-  return { history, text };
+  // `image` is spread only when present so a text-only request yields exactly the old shape.
+  return image ? { history, text, image } : { history, text };
 }

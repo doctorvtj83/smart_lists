@@ -56,9 +56,11 @@ describe("AssistantChat", () => {
     renderChat();
     expect(screen.getByPlaceholderText("Nachricht an den Assistenten")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Neuer Chat" })).toBeNull();
-    // A11: no chips, no example prompts — the only buttons are the drawer trigger and Senden.
+    // A11: no chips, no example prompts — the only buttons are the drawer trigger, the photo button
+    // (Slice 25, spec §8 requires it; A11 forbids chips and example prompts, not this control) and Senden.
     expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
       "Menü öffnen",
+      "Foto hinzufügen",
       "Senden",
     ]);
   });

@@ -1,4 +1,4 @@
-import { HISTORY_TRIM_MESSAGES, HISTORY_TRIM_BYTES, MAX_HISTORY_MESSAGES, MAX_USER_MESSAGE_CHARS, MAX_REQUEST_BYTES } from "./config";
+import { HISTORY_TRIM_MESSAGES, HISTORY_TRIM_BYTES, MAX_HISTORY_MESSAGES, MAX_USER_MESSAGE_CHARS, MAX_REQUEST_BYTES, PHOTO_MAX_DATA_URL_CHARS } from "./config";
 import { describe, expect, it } from "vitest";
 import {
   HISTORY_TTL_HOURS,
@@ -50,5 +50,9 @@ it("gives one call room for a whole-catalog review, and the time to write it", a
 // Leave room for the next maximal user message rather than returning an unsendable conversation.
 it("keeps trimmed histories inside the request caps", () => {
   expect(HISTORY_TRIM_MESSAGES).toBeLessThan(MAX_HISTORY_MESSAGES);
-  expect(HISTORY_TRIM_BYTES + MAX_USER_MESSAGE_CHARS * 4).toBeLessThan(MAX_REQUEST_BYTES);
+  // Slice 25: a trimmed history plus a maximal text plus a maximal photo must fit the next request,
+  // so a later change to any one of these constants cannot silently make photo turns return 413.
+  expect(HISTORY_TRIM_BYTES + MAX_USER_MESSAGE_CHARS * 4 + PHOTO_MAX_DATA_URL_CHARS + 16 * 1024).toBeLessThan(
+    MAX_REQUEST_BYTES,
+  );
 });
