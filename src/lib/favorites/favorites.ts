@@ -61,6 +61,25 @@ export async function removeFavorite(db: PrismaClient, input: FavoriteRef): Prom
   await db.favorite.deleteMany({ where: { projectId, catalogItemId } });
 }
 
+// Sets an article's favorite state to an explicit target ("make it so"). It exists as ONE
+// intention-revealing seam for callers that know the desired end state (the star toggle's Server
+// Action, and the assistant's apply step in Slice 28) instead of each re-implementing an
+// add-or-remove branch. Idempotent in both directions because it only delegates to addFavorite
+// (upsert) and removeFavorite (deleteMany), so validation (404 for foreign/malformed ids on add,
+// silent no-op on remove) is inherited unchanged. Permission is checked by the caller.
+export async function setFavorite(
+  db: PrismaClient,
+  input: FavoriteRef & { favorite: boolean },
+): Promise<void> {
+  const { favorite, ...ref } = input;
+  if (favorite) {
+    // Discard the returned row: callers of "set" only care that the state now holds.
+    await addFavorite(db, ref);
+  } else {
+    await removeFavorite(db, ref);
+  }
+}
+
 // All favorites of a project as lean article rows, alphabetical by article name for a stable UI.
 // Permission is checked by the caller (requireMembership).
 export async function listFavorites(

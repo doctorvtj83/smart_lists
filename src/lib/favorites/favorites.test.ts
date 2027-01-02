@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "@/test/reset-db";
 import { getOrCreateCatalogItem } from "@/lib/catalog/catalog";
-import { addFavorite, listFavorites, removeFavorite } from "./favorites";
+import { addFavorite, listFavorites, removeFavorite, setFavorite } from "./favorites";
 
 // One shared client for the file (same pattern as the other core tests). resetDb gives every test a
 // clean, deterministic project + catalog.
@@ -132,5 +132,42 @@ describe("listFavorites", () => {
     await addFavorite(db, { projectId: other.id, catalogItemId: foreign.id });
     const favorites = await listFavorites(db, projectId);
     expect(favorites).toHaveLength(0);
+  });
+});
+
+describe("setFavorite", () => {
+  it("favorite: true creates one row and stays a single row when repeated", async () => {
+    const item = await getOrCreateCatalogItem(db, { projectId, name: "Milch" });
+    await setFavorite(db, { projectId, catalogItemId: item.id, favorite: true });
+    await setFavorite(db, { projectId, catalogItemId: item.id, favorite: true });
+    expect(await db.favorite.findMany({ where: { projectId } })).toHaveLength(1);
+  });
+
+  it("favorite: false removes the row; on a non-favorite it resolves without error", async () => {
+    const item = await getOrCreateCatalogItem(db, { projectId, name: "Milch" });
+    await setFavorite(db, { projectId, catalogItemId: item.id, favorite: true });
+    await setFavorite(db, { projectId, catalogItemId: item.id, favorite: false });
+    expect(await db.favorite.findMany({ where: { projectId } })).toHaveLength(0);
+    await expect(
+      setFavorite(db, { projectId, catalogItemId: item.id, favorite: false }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("favorite: true rejects a foreign-project article with 404", async () => {
+    const otherUser = await db.user.create({ data: { googleSub: "g-o", email: "o@example.com" } });
+    const other = await db.project.create({ data: { name: "Ferien", ownerId: otherUser.id } });
+    const foreign = await getOrCreateCatalogItem(db, { projectId: other.id, name: "Milch" });
+    await expect(
+      setFavorite(db, { projectId, catalogItemId: foreign.id, favorite: true }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("a malformed id rejects with 404 (true) and resolves (false)", async () => {
+    await expect(
+      setFavorite(db, { projectId, catalogItemId: "not-a-uuid", favorite: true }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      setFavorite(db, { projectId, catalogItemId: "not-a-uuid", favorite: false }),
+    ).resolves.toBeUndefined();
   });
 });
