@@ -203,8 +203,15 @@ function outcomeOf(p: Proposal, result: ApplyResult | null): CardEventOutcome | 
     case "catalog":
       return null;
     case "favorites":
-      // The apply result names the (first) article and carries its catalog id.
-      return { phrase: "als Favoriten", name: result.name, id: result.entityId };
+      // The apply result names ALL applied articles (comma-joined) and `entityId` is the proposal id,
+      // not a catalog id. The phrase depends on the action: the composed note reads
+      // „übernommen <phrase> „<name>" (<id>)“, so a removal must never say „als Favoriten“ or the
+      // model (which treats the outcome as authoritative) would call the article a favorite.
+      return {
+        phrase: p.action === "add" ? "als Favoriten" : "als Entfernung aus den Favoriten",
+        name: result.name,
+        id: result.entityId,
+      };
   }
 }
 

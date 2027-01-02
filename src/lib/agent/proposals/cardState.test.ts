@@ -12,6 +12,7 @@ import {
   unreportedEvents,
   type StoredCard,
 } from "./cardState";
+import { formatCardEventsNote } from "./events";
 import type { Proposal, ProposalLine } from "./types";
 
 /** A proposal line with sensible defaults; tests override what they care about. */
@@ -316,8 +317,16 @@ describe("favorites cards", () => {
   });
   it("reports the outcome of an applied card as „als Favoriten“", () => {
     const p = fav();
-    const [event] = unreportedEvents([card(p, { status: "applied", result: { href: null, linkLabel: null, name: "Milch", entityId: "c1" } })]);
-    expect(event.outcome).toEqual({ phrase: "als Favoriten", name: "Milch", id: "c1" });
+    // entityId is the PROPOSAL id (apply.ts), not a catalog id.
+    const [event] = unreportedEvents([card(p, { status: "applied", result: { href: null, linkLabel: null, name: "Milch, Quark", entityId: "pf" } })]);
+    expect(event.outcome).toEqual({ phrase: "als Favoriten", name: "Milch, Quark", id: "pf" });
+  });
+  it("reports an applied REMOVAL card as a removal, never as „als Favoriten“", () => {
+    const p = fav({ action: "remove" });
+    const [event] = unreportedEvents([card(p, { status: "applied", result: { href: null, linkLabel: null, name: "Milch", entityId: "pf" } })]);
+    expect(event.outcome).toEqual({ phrase: "als Entfernung aus den Favoriten", name: "Milch", id: "pf" });
+    // The composed sentence the model reads must not say the article became a favorite.
+    expect(formatCardEventsNote([event])).toContain('übernommen als Entfernung aus den Favoriten „Milch" (pf)');
   });
   it("sanitizeCards keeps a well-formed card and drops malformed ones", () => {
     const good = card(fav());

@@ -20,7 +20,35 @@ interface FavoritesArgs {
  */
 export interface FavoritesToolResult {
   proposal: Proposal | null;
-  forModel: Omit<ReturnType<typeof modelSummary>, "proposalId"> & { proposalId: string | null };
+  forModel: Omit<ReturnType<typeof modelSummary>, "proposalId" | "lines"> & {
+    proposalId: string | null;
+    lines: FavoriteModelLine[];
+  };
+}
+
+/** A per-line summary for the model with favorites-specific status words (free text, not ModelLine's union). */
+export interface FavoriteModelLine {
+  name: string;
+  status: string;
+  similarTo?: string;
+}
+
+/**
+ * The model-facing status of one favorites line. modelSummary's generic „vorhanden“ means „exists
+ * in the catalog“, which on a favorites card reads as „is already a favorite“ — a real-model slip.
+ * So this tool words the status by what the card WILL DO to the favorite flag. Only used here, so
+ * the other proposal tools keep the generic summary.
+ */
+function favoriteStatus(line: FavoriteLine, action: "add" | "remove"): FavoriteModelLine {
+  // A pre-disabled line: the article is already in the wanted state; keep the note semantics.
+  if (line.note === "already_favorite") return { name: line.name, status: "schon Favorit" };
+  if (line.note === "not_favorite") return { name: line.name, status: "kein Favorit" };
+  if (line.badge.kind === "similar") return { name: line.name, status: "ähnlich", similarTo: line.badge.name };
+  if (action === "remove") return { name: line.name, status: "Favorit, wird entfernt" };
+  return {
+    name: line.name,
+    status: line.badge.kind === "existing" ? "im Katalog, wird Favorit" : "neu, wird angelegt und Favorit",
+  };
 }
 
 /** Model-facing sentence for a pre-disabled line; plain English like the rest of the notes. */
@@ -118,7 +146,10 @@ export const proposeFavoritesTool: AgentTool<FavoritesArgs, FavoritesToolResult>
       action: args.action,
       lines,
     };
-    return { proposal, forModel: modelSummary(proposal.id, "Favoriten", lines, notes) };
+    // modelSummary supplies id/title/notes; the lines get favorites-specific status words instead
+    // of its generic „vorhanden“ (see favoriteStatus).
+    const summary = modelSummary(proposal.id, "Favoriten", lines, notes);
+    return { proposal, forModel: { ...summary, lines: lines.map((line) => favoriteStatus(line, args.action)) } };
   },
   marker(result) {
     if (!result.proposal) return "Keine Favoriten-Karte: nichts zu tun";

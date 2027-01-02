@@ -17,7 +17,7 @@ The slice goal is met. It is the assistant half of the combined Slices 27/28 spe
 1. `setFavorite` (cherry-picked from Slice 27): an idempotent project-scoped favorite on/off switch.
 2. Types, resolution and card state: a `favorites` proposal kind, `FavoriteLine` with a `note`, and
    `resolveFavoriteLines`; `initialCardState` pre-disables lines that have a note.
-3. Apply: `applyFavorites` plus the request parser, result link and card-event wording.
+3. Apply: `applyFavorites` plus the request parser (`parseApply.ts`) and result link. The card-event wording (`outcomeOf` in `cardState.ts`) is separate: an add card reports „als Favoriten“, a removal card „als Entfernung aus den Favoriten“, so the model never reads a removed article as a favorite.
 4. Tool: `propose_favorites`, registered last, with a prompt bullet.
 5. Card UI: the muted note („schon Favorit" / „kein Favorit") on a favorites line; the rest already
    rendered through the generic line path.
@@ -28,9 +28,9 @@ The slice goal is met. It is the assistant half of the combined Slices 27/28 spe
 - `src/lib/favorites/favorites.ts` — `setFavorite(db, {projectId, catalogItemId, favorite})`.
 - `src/lib/agent/proposals/types.ts` — `FavoriteNote`, `FavoriteLine`, the `favorites` kind, the apply request variant.
 - `src/lib/agent/proposals/resolve.ts` — `resolveFavoriteLines`: name → existing / „ähnlich" / new, plus the note.
-- `src/lib/agent/proposals/cardState.ts` — pre-disabling, `toApplyRequest` branch, parser branch.
+- `src/lib/agent/proposals/cardState.ts` — pre-disabling, `toApplyRequest` branch, the stored-card check (`isProposal`) and the favorites `outcomeOf` phrase (add vs. removal). The apply request parser itself lives in `parseApply.ts`.
 - `src/lib/agent/proposals/apply.ts` — `applyFavorites`.
-- `src/lib/agent/tools/proposeFavorites.ts` — the tool; may produce „no card".
+- `src/lib/agent/tools/proposeFavorites.ts` — the tool; may produce „no card". It words each line's model status by what the card will do ("im Katalog, wird Favorit", "neu, wird angelegt und Favorit", "Favorit, wird entfernt", "schon Favorit"/"kein Favorit") instead of the generic „vorhanden“, which read as „already a favorite“.
 - `src/app/projects/[projectId]/assistent/ProposalCard.tsx` — `favoriteNote` and the note span.
 
 ## 4. Most important lines of code

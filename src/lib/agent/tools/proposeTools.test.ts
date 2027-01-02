@@ -304,6 +304,30 @@ describe("propose_favorites", () => {
     expect(typeof proposeFavoritesTool.marker(result)).toBe("string");
   });
 
+  it("reports favorites lines with their own status, never „vorhanden“ for a not-yet-favorite article", async () => {
+    const milch = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Milch", normalizedName: "milch" } });
+    const brot = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Brot", normalizedName: "brot" } });
+    await db.favorite.create({ data: { projectId: ctx.projectId, catalogItemId: brot.id } });
+    const { forModel } = await call(proposeFavoritesTool, { names: ["Milch", "Brot", "Tofu"] });
+    const status = (n: string) => forModel.lines.find((l) => l.name === n)?.status;
+    expect(milch.id).toBeTruthy();
+    // Existing catalog article, not yet a favorite: must NOT read as „already there“.
+    expect(status("Milch")).toBe("im Katalog, wird Favorit");
+    expect(status("Brot")).toBe("schon Favorit");
+    expect(status("Tofu")).toBe("neu, wird angelegt und Favorit");
+    expect(JSON.stringify(forModel.lines)).not.toContain("vorhanden");
+  });
+
+  it("reports a favorites removal line as „Favorit, wird entfernt“", async () => {
+    const milch = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Milch", normalizedName: "milch" } });
+    const brot = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Brot", normalizedName: "brot" } });
+    await db.favorite.create({ data: { projectId: ctx.projectId, catalogItemId: milch.id } });
+    const { forModel } = await call(proposeFavoritesTool, { action: "remove", names: ["Milch", "Brot"] });
+    expect(forModel.lines.find((l) => l.name === "Milch")?.status).toBe("Favorit, wird entfernt");
+    expect(forModel.lines.find((l) => l.name === "Brot")?.status).toBe("kein Favorit");
+    expect(brot.id).toBeTruthy();
+  });
+
   it("reports a remove of a non-catalog name to the model and proposes no line for it", async () => {
     const result = await call(proposeFavoritesTool, { action: "remove", names: ["Unbekannt"] });
     expect(result.proposal).toBeNull();
