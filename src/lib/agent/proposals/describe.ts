@@ -28,6 +28,8 @@ export function cardTitle(p: Proposal): string {
       return `${p.label} ${quote(p.name)}`;
     case "catalog":
       return "Katalog-Änderungen";
+    case "favorites":
+      return p.action === "add" ? "Favoriten hinzufügen" : "Favoriten entfernen";
   }
 }
 

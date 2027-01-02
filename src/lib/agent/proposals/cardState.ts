@@ -40,10 +40,10 @@ export interface StoredCard {
 
 /** The state of a freshly received card: open, everything on, nothing switched, name untouched. */
 export function initialCardState(p: Proposal): CardState {
-  // `p` is unused today, but taking it keeps the signature stable if a kind ever starts with
-  // something pre-disabled (e.g. lines the proposer flagged as doubtful).
-  void p;
-  return { status: "open", disabled: [], switched: [], name: null, result: null, error: null, reported: false };
+  // A favorites card starts with every line that has nothing to do (already a favorite / not a
+  // favorite) switched off; all other kinds start fully enabled.
+  const disabled = p.kind === "favorites" ? p.lines.filter((l) => l.note !== null).map((l) => l.id) : [];
+  return { status: "open", disabled, switched: [], name: null, result: null, error: null, reported: false };
 }
 
 /** Adds the id to `list` when absent, removes it when present (immutable). */
@@ -75,6 +75,8 @@ export function hasSomethingToApply(p: Proposal, s: CardState): boolean {
       return p.lines.some((l) => !s.disabled.includes(l.id));
     case "catalog":
       return p.changes.some((c) => !s.disabled.includes(c.id));
+    case "favorites":
+      return p.lines.some((l) => !s.disabled.includes(l.id));
     case "recipe":
       // Disabled recipe lines are dropped by toApplyRequest and the server refuses an empty
       // recipe („Nichts zu übernehmen“), so the button must wait when none is left.
@@ -154,6 +156,18 @@ export function toApplyRequest(p: Proposal, s: CardState): ApplyRequest {
       }
       return { kind: "catalog", proposalId: p.id, changes };
     }
+    case "favorites":
+      return {
+        kind: "favorites",
+        proposalId: p.id,
+        action: p.action,
+        // Reuse lineToEntry so a switched „ähnlich" line sends the similar article; a favorite
+        // needs only name + catalog id.
+        entries: p.lines
+          .map(lineToEntry)
+          .filter((e): e is ApplyEntry => e !== null)
+          .map((e) => ({ name: e.name, catalogItemId: e.catalogItemId })),
+      };
   }
 }
 
@@ -188,6 +202,9 @@ function outcomeOf(p: Proposal, result: ApplyResult | null): CardEventOutcome | 
       return { phrase: `als ${p.label}`, name: result.name, id: result.entityId };
     case "catalog":
       return null;
+    case "favorites":
+      // The apply result names the (first) article and carries its catalog id.
+      return { phrase: "als Favoriten", name: result.name, id: result.entityId };
   }
 }
 
@@ -345,6 +362,15 @@ function isProposal(v: unknown): v is Proposal {
         typeof v.recipeLabelPlural === "string" &&
         Array.isArray(v.changes) &&
         v.changes.every(isCatalogChange)
+      );
+    case "favorites":
+      return (
+        (v.action === "add" || v.action === "remove") &&
+        lines &&
+        // Every line must also carry a valid note (isLine does not know about it).
+        (v.lines as Record<string, unknown>[]).every(
+          (l) => l.note === null || l.note === "already_favorite" || l.note === "not_favorite",
+        )
       );
     default:
       return false;

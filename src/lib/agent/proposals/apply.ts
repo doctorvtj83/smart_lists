@@ -421,6 +421,10 @@ export async function applyProposal(
       return applyRecipe(db, ctx, request);
     case "catalog":
       return applyCatalog(db, ctx, request);
+    case "favorites":
+      // PLACEHOLDER (Task 8 replaces it with the real apply): the type already allows the kind,
+      // but parseApplyRequest never produces it yet, so this is unreachable from the route.
+      throw new ApiError(501, "Nicht unterstützt");
   }
 }
 

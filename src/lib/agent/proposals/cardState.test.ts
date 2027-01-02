@@ -283,3 +283,49 @@ describe("sanitizeCards — nested content ProposalCard reads", () => {
     expect(sanitizeCards([wrap(newList), wrap(catalog), wrap(recipe), wrap(add)])).toHaveLength(4);
   });
 });
+
+describe("favorites cards", () => {
+  const fav = (over: Partial<Extract<Proposal, { kind: "favorites" }>> = {}): Proposal => ({
+    id: "pf", replaces: null, kind: "favorites", action: "add",
+    lines: [
+      { ...line("f1", { name: "Milch", catalogItemId: "c1", badge: { kind: "existing" } }), note: null },
+      { ...line("f2", { name: "Brot", catalogItemId: "c2", badge: { kind: "existing" } }), note: "already_favorite" },
+      { ...line("f3", { name: "Quack", badge: { kind: "similar", catalogItemId: "c9", name: "Quark" } }), note: null },
+    ],
+    ...over,
+  } as Proposal);
+
+  it("initialCardState pre-disables lines with a note", () => {
+    expect(initialCardState(fav()).disabled).toEqual(["f2"]);
+  });
+  it("hasSomethingToApply is false when every line is disabled", () => {
+    const p = fav();
+    expect(hasSomethingToApply(p, { ...initialCardState(p), disabled: ["f1", "f2", "f3"] })).toBe(false);
+    expect(hasSomethingToApply(p, initialCardState(p))).toBe(true);
+  });
+  it("toApplyRequest drops disabled lines and honours the similar switch", () => {
+    const p = fav();
+    const s = switchToSimilar(initialCardState(p), "f3");
+    expect(toApplyRequest(p, s)).toEqual({
+      kind: "favorites", proposalId: "pf", action: "add",
+      entries: [
+        { name: "Milch", catalogItemId: "c1" },
+        { name: "Quark", catalogItemId: "c9" },
+      ],
+    });
+  });
+  it("reports the outcome of an applied card as „als Favoriten“", () => {
+    const p = fav();
+    const [event] = unreportedEvents([card(p, { status: "applied", result: { href: null, linkLabel: null, name: "Milch", entityId: "c1" } })]);
+    expect(event.outcome).toEqual({ phrase: "als Favoriten", name: "Milch", id: "c1" });
+  });
+  it("sanitizeCards keeps a well-formed card and drops malformed ones", () => {
+    const good = card(fav());
+    const nullLine = { proposal: { ...fav(), lines: [null] }, state: initialCardState(fav()) };
+    const badAction = { proposal: { ...fav(), action: "toggle" }, state: initialCardState(fav()) };
+    const badNote = { proposal: { ...fav(), lines: [{ ...line("x"), note: "weird" }] }, state: initialCardState(fav()) };
+    const out = sanitizeCards(JSON.parse(JSON.stringify([nullLine, badAction, badNote, good])));
+    expect(out).toHaveLength(1);
+    expect(out?.[0].proposal.kind).toBe("favorites");
+  });
+});
