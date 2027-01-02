@@ -5,7 +5,7 @@ import { MAX_LIST_NAME_LENGTH } from "@/lib/lists/lists";
 import { MAX_RECIPE_COUNT } from "@/lib/recipes/expand";
 import { MAX_RECIPE_NAME_LENGTH } from "@/lib/recipes/recipes";
 import { isUuid } from "@/lib/validate";
-import { MAX_CATALOG_CHANGES, MAX_PROPOSAL_RECIPES } from "../config";
+import { MAX_CATALOG_CHANGES, MAX_PROPOSAL_LINES, MAX_PROPOSAL_RECIPES } from "../config";
 import { parseLineInputs } from "../tools/proposeArgs";
 import { ToolArgumentError } from "../tools/types";
 import type { ApplyEntry, ApplyRequest, CatalogChangeRequest } from "./types";
@@ -180,6 +180,25 @@ export function parseApplyRequest(body: unknown): ApplyRequest {
     }
     case "catalog":
       return { kind: "catalog", proposalId, changes: parseChanges(obj) };
+    case "favorites": {
+      // Only two verbs exist; anything else is a tampered or stale body.
+      if (obj.action !== "add" && obj.action !== "remove") invalid();
+      const raw = obj.entries;
+      // An empty array is well-formed (the user unticked everything): the apply core answers it
+      // with „Nichts zu übernehmen“. The cap mirrors the other cards' line limit.
+      if (!Array.isArray(raw) || raw.length > MAX_PROPOSAL_LINES) invalid();
+      const entries = (raw as unknown[]).map((item) => {
+        const entry = asObject(item);
+        const id = entry.catalogItemId;
+        // null/undefined = „no known article" (a new name); anything else must be a real uuid.
+        if (id !== undefined && id !== null && (typeof id !== "string" || !isUuid(id))) invalid();
+        return {
+          name: boundedName(entry, "name", MAX_ITEM_NAME_LENGTH),
+          catalogItemId: (id as string | null | undefined) ?? null,
+        };
+      });
+      return { kind: "favorites", proposalId, action: obj.action as "add" | "remove", entries };
+    }
     default:
       return invalid();
   }

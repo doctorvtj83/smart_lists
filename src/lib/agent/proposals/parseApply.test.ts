@@ -49,3 +49,37 @@ describe("parseApplyRequest line limit", () => {
     expect(() => parseApplyRequest(JSON.parse(raw))).not.toThrow();
   });
 });
+
+describe("parseApplyRequest: favorites", () => {
+  /** A favorites body with one well-formed entry; overrides let each test break exactly one field. */
+  const fav = (over: Record<string, unknown> = {}) => ({
+    kind: "favorites",
+    proposalId: randomUUID(),
+    action: "add",
+    entries: [{ name: "Milch", catalogItemId: randomUUID() }],
+    ...over,
+  });
+  it("accepts a valid body (null id allowed) and keeps only name + id", () => {
+    const parsed = parseApplyRequest(fav({ entries: [{ name: " Milch ", catalogItemId: null, junk: 1 }] }));
+    expect(parsed).toMatchObject({ kind: "favorites", action: "add", entries: [{ name: "Milch", catalogItemId: null }] });
+    expect((parsed as { entries: object[] }).entries[0]).not.toHaveProperty("junk");
+  });
+  it("rejects an unknown action", () => {
+    expect(() => parseApplyRequest(fav({ action: "toggle" }))).toThrow();
+  });
+  it("rejects a non-uuid catalogItemId", () => {
+    expect(() => parseApplyRequest(fav({ entries: [{ name: "a", catalogItemId: "nope" }] }))).toThrow();
+  });
+  it("rejects more than MAX_PROPOSAL_LINES entries", () => {
+    const many = (n: number) => Array.from({ length: n }, () => ({ name: "a", catalogItemId: null }));
+    expect(parseApplyRequest(fav({ entries: many(MAX_PROPOSAL_LINES) }))).toMatchObject({ kind: "favorites" });
+    expect(() => parseApplyRequest(fav({ entries: many(MAX_PROPOSAL_LINES + 1) }))).toThrow();
+  });
+  it("rejects an over-long or empty name", () => {
+    expect(() => parseApplyRequest(fav({ entries: [{ name: "n".repeat(201), catalogItemId: null }] }))).toThrow();
+    expect(() => parseApplyRequest(fav({ entries: [{ name: "  ", catalogItemId: null }] }))).toThrow();
+  });
+  it("accepts an empty entries array", () => {
+    expect(parseApplyRequest(fav({ entries: [] }))).toMatchObject({ entries: [] });
+  });
+});

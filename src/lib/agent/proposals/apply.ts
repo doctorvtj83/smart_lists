@@ -1,5 +1,6 @@
 import type { List, PrismaClient } from "@prisma/client";
-import { getOrCreateCatalogItem } from "@/lib/catalog/catalog";
+import { getOrCreateCatalogItem, MAX_ITEM_NAME_LENGTH } from "@/lib/catalog/catalog";
+import { setFavorite } from "@/lib/favorites/favorites";
 import { mergeCatalogArticles } from "@/lib/catalog/mergeArticles";
 import { updateCatalogArticle } from "@/lib/catalog/manage";
 import { ApiError } from "@/lib/http/errors";
@@ -404,6 +405,67 @@ async function applyCatalog(
 }
 
 /**
+ * Applies a favorites card: switches each confirmed article to favorite (`add`) or back (`remove`).
+ *
+ * Why it re-resolves every line: the body is untrusted (A1). An id only counts when the article
+ * lives in THIS project; otherwise the name decides. `add` resolves by get-or-create, so the
+ * normalised-name unique constraint picks the row (an article another member created since the
+ * proposal is reused, „ milch " never creates a second „Milch"). `remove` only LOOKS UP — removing
+ * a favorite must never create an article — and silently skips misses.
+ *
+ * Why de-duplication and no transaction: two lines can resolve to the same article (a line
+ * switched to a similar one), so ids are collected in a Set first. setFavorite is idempotent in
+ * both directions, so a retry after a half-applied card replays finished steps as no-ops.
+ */
+async function applyFavorites(
+  db: PrismaClient,
+  ctx: ApplyContext,
+  request: Extract<ApplyRequest, { kind: "favorites" }>,
+): Promise<ApplyResult> {
+  if (request.entries.length === 0) throw new ApiError(400, NOTHING_TO_APPLY);
+  const favorite = request.action === "add";
+  // Map (not array): insertion-ordered AND keyed by article id, which is the de-duplication.
+  const resolved = new Map<string, string>();
+  for (const entry of request.entries) {
+    // Defense in depth: the parser bounds names already, the core is callable without it.
+    if (entry.name.length > MAX_ITEM_NAME_LENGTH) throw new ApiError(400, "Ungültiger Vorschlag");
+    let article: { id: string; name: string } | null = null;
+    if (entry.catalogItemId) {
+      // Project-scoped: a foreign id is simply „not found" and falls through to the name.
+      article = await db.catalogItem.findFirst({
+        where: { id: entry.catalogItemId, projectId: ctx.projectId },
+        select: { id: true, name: true },
+      });
+    }
+    if (!article) {
+      if (favorite) {
+        article = await getOrCreateCatalogItem(db, { projectId: ctx.projectId, name: entry.name });
+      } else {
+        article = await db.catalogItem.findUnique({
+          where: {
+            projectId_normalizedName: { projectId: ctx.projectId, normalizedName: normalizeName(entry.name) },
+          },
+          select: { id: true, name: true },
+        });
+      }
+    }
+    if (article) resolved.set(article.id, article.name);
+  }
+  // Sequential, like the other apply branches: simple failure semantics, idempotent per step.
+  for (const catalogItemId of resolved.keys()) {
+    await setFavorite(db, { projectId: ctx.projectId, catalogItemId, favorite });
+  }
+  return {
+    href: `/projects/${ctx.projectId}/favoriten`,
+    linkLabel: "Favoriten öffnen",
+    // The names as persisted; the card-event layer truncates titles itself (events.ts).
+    name: [...resolved.values()].join(", "),
+    // cardState.outcomeOf needs an entity id to report the outcome to the model.
+    entityId: request.proposalId,
+  };
+}
+
+/**
  * Applies an already-parsed, already-authorised request. Membership is the CALLER's job
  * (handleApply); this function trusts `ctx` and distrusts everything in `request`.
  */
@@ -422,9 +484,7 @@ export async function applyProposal(
     case "catalog":
       return applyCatalog(db, ctx, request);
     case "favorites":
-      // PLACEHOLDER (Task 8 replaces it with the real apply): the type already allows the kind,
-      // but parseApplyRequest never produces it yet, so this is unreachable from the route.
-      throw new ApiError(501, "Nicht unterstützt");
+      return applyFavorites(db, ctx, request);
   }
 }
 

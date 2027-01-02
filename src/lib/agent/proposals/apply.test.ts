@@ -579,6 +579,118 @@ describe("applyProposal: catalog", () => {
   });
 });
 
+describe("applyProposal: favorites", () => {
+  const favReq = (
+    action: "add" | "remove",
+    entries: { name: string; catalogItemId: string | null }[],
+  ): ApplyRequest => ({ kind: "favorites", proposalId: randomUUID(), action, entries });
+  const mkArticle = (name: string, pid = projectId) =>
+    db.catalogItem.create({ data: { projectId: pid, name, normalizedName: name.toLowerCase().trim() } });
+  const favCount = (pid = projectId) => db.favorite.count({ where: { projectId: pid } });
+
+  it("add favorites an existing article and reports href, label, names and entityId", async () => {
+    const milk = await mkArticle("Milch");
+    const request = favReq("add", [{ name: "Milch", catalogItemId: milk.id }]);
+    const result = await applyProposal(db, ctx(), request);
+    expect(await db.favorite.count({ where: { projectId, catalogItemId: milk.id } })).toBe(1);
+    expect(result).toMatchObject({
+      href: `/projects/${projectId}/favoriten`,
+      linkLabel: "Favoriten öffnen",
+      name: "Milch",
+      entityId: (request as { proposalId: string }).proposalId,
+    });
+  });
+
+  it("add with a null id creates the article and favorites it", async () => {
+    await applyProposal(db, ctx(), favReq("add", [{ name: "Hafermilch", catalogItemId: null }]));
+    const created = await db.catalogItem.findFirstOrThrow({ where: { projectId, normalizedName: "hafermilch" } });
+    expect(await db.favorite.count({ where: { projectId, catalogItemId: created.id } })).toBe(1);
+  });
+
+  it("add with a differently spelled name reuses the existing row (no second article)", async () => {
+    const milk = await mkArticle("Milch");
+    await applyProposal(db, ctx(), favReq("add", [{ name: "  milch ", catalogItemId: null }]));
+    expect(await db.catalogItem.count({ where: { projectId } })).toBe(1);
+    expect(await db.favorite.count({ where: { projectId, catalogItemId: milk.id } })).toBe(1);
+  });
+
+  it("add reuses an article another member created after the proposal", async () => {
+    // Proposal time: unknown name (id null). Meanwhile somebody else creates it.
+    const request = favReq("add", [{ name: "Butter", catalogItemId: null }]);
+    const theirs = await mkArticle("Butter");
+    await applyProposal(db, ctx(), request);
+    expect(await db.catalogItem.count({ where: { projectId } })).toBe(1);
+    expect(await db.favorite.count({ where: { projectId, catalogItemId: theirs.id } })).toBe(1);
+  });
+
+  it("applying the same request twice leaves one favorite", async () => {
+    const milk = await mkArticle("Milch");
+    const request = favReq("add", [{ name: "Milch", catalogItemId: milk.id }]);
+    await applyProposal(db, ctx(), request);
+    await applyProposal(db, ctx(), request);
+    expect(await favCount()).toBe(1);
+  });
+
+  it("de-duplicates two lines that resolve to the same article", async () => {
+    const milk = await mkArticle("Milch");
+    const result = await applyProposal(
+      db,
+      ctx(),
+      favReq("add", [{ name: "Milch", catalogItemId: milk.id }, { name: "milch", catalogItemId: null }]),
+    );
+    expect(await favCount()).toBe(1);
+    expect(result.name).toBe("Milch");
+  });
+
+  it("add with a foreign-project id falls back to the name in THIS project", async () => {
+    const foreign = await mkArticle("Milch", foreignProjectId);
+    await applyProposal(db, ctx(), favReq("add", [{ name: "Milch", catalogItemId: foreign.id }]));
+    expect(await favCount(foreignProjectId)).toBe(0);
+    expect(await favCount()).toBe(1);
+  });
+
+  it("remove unfavorites by id and by name, and skips unknown or foreign ones without error", async () => {
+    const milk = await mkArticle("Milch");
+    const bread = await mkArticle("Brot");
+    const foreign = await mkArticle("Käse", foreignProjectId);
+    await db.favorite.createMany({
+      data: [
+        { projectId, catalogItemId: milk.id },
+        { projectId, catalogItemId: bread.id },
+        { projectId: foreignProjectId, catalogItemId: foreign.id },
+      ],
+    });
+    await applyProposal(
+      db,
+      ctx(),
+      favReq("remove", [
+        { name: "Milch", catalogItemId: milk.id },
+        { name: " brot", catalogItemId: null },
+        { name: "Käse", catalogItemId: foreign.id },
+        { name: "Gibt es nicht", catalogItemId: null },
+      ]),
+    );
+    expect(await favCount()).toBe(0);
+    expect(await favCount(foreignProjectId)).toBe(1);
+    // remove never creates articles
+    expect(await db.catalogItem.count({ where: { projectId } })).toBe(2);
+  });
+
+  it("empty entries answer 400 Nichts zu übernehmen", async () => {
+    await expect(applyProposal(db, ctx(), favReq("add", []))).rejects.toMatchObject({
+      status: 400,
+      message: "Nichts zu übernehmen",
+    });
+  });
+
+  it("handleApply parses the body and refuses a non-member", async () => {
+    const body = JSON.stringify(favReq("add", [{ name: "Milch", catalogItemId: null }]));
+    await expect(handleApply({ db, userId: outsiderId }, projectId, body)).rejects.toMatchObject({ status: 404 });
+    await handleApply({ db, userId: memberId }, projectId, body);
+    expect(await favCount()).toBe(1);
+  });
+});
+
 describe("handleApply", () => {
   const body = (over: object = {}) =>
     JSON.stringify({
