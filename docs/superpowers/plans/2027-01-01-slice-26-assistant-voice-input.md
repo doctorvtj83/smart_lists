@@ -23,6 +23,30 @@ decision A7, "Out of scope" (no audio to the model), §2.2 (`TRANSCRIBE_MODEL`),
 [Slice 23 plan](2026-12-31-slice-23-assistant-foundation.md). Also read
 [docs/agent/slice-23-spike.md](../../agent/slice-23-spike.md) for how a spike is recorded.
 
+## Rebase note (2027-01-02): this plan now targets `main` after Slices 24 and 25
+
+The plan was written in parallel against `main` @ 7a91099 with the merge order 24 → 26 → 25. What
+actually happened: Slice 24 merged (PR #35), then Slice 25 merged (PR #36, `main` @ 375dda0), so
+**Slice 26 is the last to land** and builds directly on both. Everything below has been updated to
+that reality; the differences from the original text are:
+
+- **Base** is current `main` (375dda0 or later), not 7a91099. There is no rebase to do.
+- **`Composer.tsx` already has the photo button** (`photo?: PhotoSlot`, `PhotoButton`, and a `canSend`
+  that allows a photo-only message). The mic goes **after** the photo line. Slice 26 does **not**
+  change `canSend`: the mic is a sibling button, and a running dictation is cancelled when `disabled`
+  turns true (Task 4), so `canSend` needs no recording condition.
+- **`AssistantChat.tsx` already carries** `usePhotoAttachment`, the `photo.slot` prop on `<Composer>`,
+  and a response type with `proposals`. The fetch stubs in `AssistantChat.photo.test.tsx` already answer
+  `{ reply, proposals: [], history }`: copy that shape.
+- **`config.ts`**: the Slice 26 block goes after `// --- Slice 25: photo input ---` (the current last
+  block, before `// Environment`), not after `RECENT_LISTS_MAX`.
+- **`touch-targets.test.ts`**: the mic line goes after the Slice 24 `ProposalCard` lines (there are no
+  Slice 25 lines; `PhotoButton` is 44 px by its own size and is pinned in its own test).
+- **The agent route is no longer "untouched by everyone"**: Slices 24 and 25 changed it. Slice 26 still
+  does not touch it, `turn.ts`, `loop.ts`, `prompt.ts`, `history/**` or `llm/**`.
+- **Path B reuses `contentLengthExceeds`** from `src/lib/agent/bodyLimit.ts` (Slice 24) for the early
+  413, instead of a hand-written header check.
+
 ## Open decisions for the owner
 
 I chose the option the spec leans to for each item below. Confirm or overrule before Task 2.
@@ -51,17 +75,19 @@ I chose the option the spec leans to for each item below. Confirm or overrule be
 
 - Voice is speech-to-text into the composer only (A7). There is no voice anywhere else in the app
   and no audio in the agent's request or history. The agent route `POST /api/projects/[projectId]/agent`
-  is **not touched** (Slice 24 owns it).
+  and the apply route are **not touched** by this slice (Slices 24 and 25 own them, and both are merged).
 - User-facing copy (German, verbatim): mic button `Spracheingabe`; while listening `Aufnahme beenden`;
   while transcribing (path B) `Wird erkannt…`; errors
   `Kein Zugriff aufs Mikrofon — bitte in den Einstellungen erlauben.` (permission),
   `Nichts verstanden — bitte noch einmal.` (no speech / empty transcript),
   `Spracheingabe gerade nicht verfügbar.` (anything else, including provider failure).
 - Limits are named constants in `src/lib/agent/config.ts` (A13), appended as **one block at the end
-  of the constants**, headed `// --- Slice 26: voice input ---`. Start values: `VOICE_LANG = "de-DE"`
+  of the constants** (after `// --- Slice 25: photo input ---`, before `// Environment`), headed
+  `// --- Slice 26: voice input ---`. Start values: `VOICE_LANG = "de-DE"`
   (A12), `VOICE_MAX_RECORDING_MS = 60_000`. Path B adds `TRANSCRIBE_MODEL` (from the spike),
   `MAX_AUDIO_BYTES = 2 * 1024 * 1024` (placeholder; the spike measures bytes per minute, and it
-  must stay under Vercel's 4.5 MB request body limit) and `TRANSCRIBE_TIMEOUT_MS = 20_000`.
+  must stay under Vercel's 4.5 MB request body limit; it is independent of `MAX_REQUEST_BYTES`, which
+  Slice 25 raised to 2 MiB for photos) and `TRANSCRIBE_TIMEOUT_MS = 20_000`.
 - The transcript in the field never exceeds `MAX_USER_MESSAGE_CHARS` (4 000). The textarea's
   `maxLength` does **not** cap programmatic values, so `appendTranscript` caps the text itself.
 - Path B: the transcribe route is gated like the agent route. It answers 404 when `readAgentEnv()` is
@@ -80,7 +106,8 @@ I chose the option the spec leans to for each item below. Confirm or overrule be
   `npm test` never touches the network or a real microphone. Backends are tested with injected fakes.
 - **Every** test run is wrapped for the shared Neon test DB:
   `flock /tmp/smart-lists-test-db.lock npx vitest run …` / `flock /tmp/smart-lists-test-db.lock npm test`.
-- Worktree: `git worktree add .worktrees/slice-26-voice-input -b feature/slice-26-voice-input 7a91099`,
+- Worktree: `git worktree add .worktrees/slice-26-voice-input -b feature/slice-26-voice-input main`
+  (after `git pull`, so it starts at or after 375dda0),
   then `npm install` and `devspace-env-files --into "$PWD/.worktrees/slice-26-voice-input"` before the
   first test. Never write `.env`/`.env.test` by hand.
 - CLAUDE.md documentation standard: each function gets a what + why comment, named patterns are named,
@@ -386,7 +413,7 @@ it("reports unavailable when start() throws", () => {});
   log `unavailable`, then `ApiError(502, VOICE_ERROR_MESSAGES.unavailable)`. Any other error → log `error` and rethrow.
   It returns `{ text: result.text.trim() }`, and an empty text is a 200 (the client maps it to `no-speech`).
 - Route: `export const maxDuration = 30;` (a literal; `TRANSCRIBE_TIMEOUT_MS` 20 s plus headroom). `POST(request, { params })`:
-  `readAgentEnv()` null → 404 first; a `content-length` header above `MAX_AUDIO_BYTES` → 413 **before reading
+  `readAgentEnv()` null → 404 first; `contentLengthExceeds(request, MAX_AUDIO_BYTES)` (from `bodyLimit.ts`, Slice 24) → 413 **before reading
   the body**; `requireUserId()`; `await params`; `new Uint8Array(await request.arrayBuffer())`;
   `handleTranscribe(...)`; JSON; `toErrorResponse` in catch. It is a thin adapter with no test of its own, as in Slice 23.
 
@@ -498,8 +525,10 @@ it("throws on a non-ok status and on a redirect to /login", async () => {});
   disabled. `disabled` (a request in flight) disables the button, and when it turns true during a session, it
   `cancel()`s that session. Unmount cancels too. An error renders `<p role="alert">` with the German message,
   positioned above the composer by `MicButton.module.css`. It is cleared on the next tap. The CSS defines only new
-  classes (`.mic`, `.listening`, `.alert`): a 44 px circle with `flex: none` and a negative left margin
-  that offsets the composer's 14 px left padding (Composer's rules stay untouched).
+  classes (`.mic`, `.listening`, `.alert`): a 44 px circle with `flex: none` and **no negative left margin**: the
+  photo button (Slice 25) is first in the bar and already pulls itself into the composer's 14 px left
+  padding with `margin-left: -8px`, so the mic simply follows it with the bar's 8 px gap. (`AssistantChat` always passes a photo slot, so
+  the mic is never the first item in practice.) Composer's rules stay untouched.
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -538,12 +567,12 @@ it("cancels the session when disabled turns true and on unmount", () => { /* rer
 - Produces: `Composer` gains `voice?: MicButtonVoice`. Without it the composer renders exactly as before.
 
 - [ ] **Step 1: Write the failing tests.** `vi.mock("@/lib/agent/voice/createVoiceInput", …)` returns one shared
-  `FakeVoiceInput`. Render `AssistantChat` as `AssistantChat.test.tsx` does (same `DrawerContext` wrapper,
-  `localStorage.clear()`, `scrollIntoView` stub).
+  `FakeVoiceInput`. Render `AssistantChat` as `AssistantChat.photo.test.tsx` does (same wrapper and stubs; it also has the
+  `usePhotoAttachment` setup this screen now needs). Its fetch stubs answer `{ reply, proposals: [], history }`.
 
 ```ts
 it("places the mic button left of the text field", () => {
-  // the composer's buttons/textbox in DOM order: "Spracheingabe", textbox "Nachricht", "Senden"
+  // DOM order: "Foto hinzufügen" (Slice 25), "Spracheingabe", textbox "Nachricht", "Senden"
 });
 it("appends a transcript to the typed text and lets the user edit it before sending", async () => {
   // type "Bitte" → tap mic → emitTranscript("Milch und Quark") → textbox value "Bitte Milch und Quark";
@@ -551,6 +580,10 @@ it("appends a transcript to the typed text and lets the user edit it before send
 });
 it("cancels listening when the message is sent", async () => { /* start mic, type, Senden → fake.cancels 1; later emitTranscript has no effect */ });
 it("hides the mic where voice is unsupported", () => {});
+it("still lets a photo-only message be sent while the mic is present", async () => { /* canSend is unchanged */ });
+it("leaves the existing A11 button list in AssistantChat.test.tsx green (drawer, Foto hinzufügen, Senden)", () => {
+  // jsdom has neither SpeechRecognition nor MediaRecorder, so the mic is not rendered there: no edit to that file
+});
 ```
 
 - [ ] **Step 2: Run** `flock /tmp/smart-lists-test-db.lock npx vitest run "src/app/projects/[projectId]/assistent"`. Expected: the new file FAILs and the existing Composer/AssistantChat tests PASS.
@@ -564,7 +597,7 @@ it("hides the mic where voice is unsupported", () => {});
 
 **Files:**
 - Create: `docs/implementation-reviews/slice-26-assistant-voice-input.md`
-- Modify: `docs/superpowers/plans/2026-06-04-smart-lists-projektplan-meta.md` (row 26 + one progress-log entry, append only),
+- Modify: `docs/superpowers/plans/2026-06-04-smart-lists-projektplan-meta.md` (row 26 (replace "_to be created_" with the plan link) + one progress-log entry above Slice 25's, append only),
   this plan (tick boxes, mark the skipped path). Path B only: `AGENTS.md`, one sentence after the Slice 23
   line (the transcription model is `TRANSCRIBE_MODEL` in `src/lib/agent/config.ts`, and it needs no extra env var).
 
@@ -598,8 +631,8 @@ it("hides the mic where voice is unsupported", () => {});
 
 Only these hunks, all additive:
 
-- **`src/lib/agent/config.ts`**: one block appended after `RECENT_LISTS_MAX`, before the `Environment`
-  section, so it is the last constant block:
+- **`src/lib/agent/config.ts`**: one block appended after `PHOTO_MAX_DATA_URL_CHARS` (the end of the
+  Slice 25 block), before the `Environment` section, so it is the last constant block:
   ```ts
   // --- Slice 26: voice input ---
   export const VOICE_LANG = "de-DE";              // + why-comment (A12)
@@ -611,53 +644,51 @@ Only these hunks, all additive:
   ```
   No existing constant changes. Tests for these live in `src/lib/agent/voice/*.test.ts`, not in `config.test.ts`.
 - **`src/app/projects/[projectId]/assistent/Composer.tsx`**: one import (`import { MicButton, type MicButtonVoice } from "./MicButton";`),
-  one optional prop in `ComposerProps` (`/** Slice 26: speech-to-text into this field; absent = no mic button. */ voice?: MicButtonVoice;`)
-  destructured in the signature, and **one JSX line as the first child of `.composer`, before the `<textarea>`**:
-  `{voice && <MicButton voice={voice} disabled={disabled} />}`. The existing comments stay as they are.
+  one optional prop in `ComposerProps`, after `photo?` (`/** Slice 26: speech-to-text into this field; absent = no mic button. */ voice?: MicButtonVoice;`)
+  destructured in the signature, and **one JSX line directly after the `{photo && <PhotoButton … />}` line and before the `<textarea>`**:
+  `{voice && <MicButton voice={voice} disabled={disabled} />}`. `canSend` is not edited. The existing comments stay
+  as they are; the component's doc comment says "the mic button (Slice 26) joins it later": update that
+  sentence to say it is there now.
 - **`src/app/projects/[projectId]/assistent/AssistantChat.tsx`**: imports (`useMemo`, `createVoiceInput`,
-  `appendTranscript`, `type MicButtonVoice`). One memo after the `draft` state:
+  `appendTranscript`, `type MicButtonVoice`). Extend the existing `import { useEffect, useRef, useState } from "react";` with `useMemo`. One memo after the
+  `const [draft, setDraft] = useState("");` line:
   `const voice = useMemo<MicButtonVoice>(() => ({ input: createVoiceInput({ projectId }), onTranscript: (text) => setDraft((current) => appendTranscript(current, text)) }), [projectId]);`
   (functional update, so a transcript never overwrites text typed meanwhile). And `voice={voice}` on the
-  `<Composer …/>` line.
+  `<Composer …/>` line, which already reads `… disabled={pendingText !== null} photo={photo.slot} />`: keep `photo`.
+  `send()` needs no change: it already clears the draft and sets `pendingText`, which turns `disabled` true and
+  cancels a running dictation (Task 4), so no transcript can land in a sent or restored draft.
 - **`src/test/touch-targets.test.ts`**: one `CONTROLS` line after the Slice 23 assistant lines:
-  `{ file: "src/app/projects/[projectId]/assistent/MicButton.module.css", selector: ".mic" },` (with a `// Slice 26` comment).
-- **`docs/superpowers/plans/2026-06-04-smart-lists-projektplan-meta.md`**: row 26, plus one log entry on top (Task 6).
+  `{ file: "src/app/projects/[projectId]/assistent/MicButton.module.css", selector: ".mic" },` (with a `// Slice 26` comment),
+  placed after the Slice 24 `ProposalCard` lines.
+- **`docs/superpowers/plans/2026-06-04-smart-lists-projektplan-meta.md`**: row 26, plus one log entry on top of Slice 25's (Task 6).
 - **`AGENTS.md`** (path B only): one sentence (Task 6).
 - `Composer.module.css` is **not** touched. All mic styling lives in `MicButton.module.css`.
 - `public/voice-spike.*` is added and deleted on this branch, so the PR diff has no net change.
 
-## Parallelism notes
+## Parallelism notes (updated 2027-01-02: Slices 24 and 25 are merged)
 
-- **Branch base:** `main` @ 7a91099. Nothing here uses Slice 24 or 25 code. The slice does not touch
-  `turn.ts`, `loop.ts`, `prompt.ts`, `registry.ts`, `history/**`, `llm/**`, the agent route or `Composer.module.css`.
+- **Branch base:** current `main` (375dda0 or later). Slices 24 and 25 are in; there is nothing to rebase.
+  The separately planned Slices 27/28 (catalog favorites, `2027-01-02-slices-27-28-…`) also append to
+  `src/test/touch-targets.test.ts`; whichever merges second keeps both lines.
 - **Files outside the slice-owned set:** `src/lib/agent/config.ts`, `Composer.tsx`, `AssistantChat.tsx`,
   `src/test/touch-targets.test.ts`, the meta plan, `AGENTS.md` (path B only), and `public/voice-spike.*`
-  (temporary, net zero). `touch-targets.test.ts` is not named in the contract. It is one appended line, and
-  Slice 25 will most likely add its PhotoButton line at the same spot, which gives a trivial conflict: keep both.
-- **Contract deviation (small):** path B's OpenRouter transcription adapter lives in
-  `src/lib/agent/voice/openrouterTranscriber.ts`, not in `llm/openrouter.ts`. Spec §2.1 wants one file to
-  know the provider, but `openrouter.ts` is shared with Slices 24/25, and a third editor there is what the
-  contract avoids. It duplicates `OPENROUTER_BASE_URL` with a comment. A follow-up after all three merge can
-  move it next to the LLM adapter. Path A has no such deviation.
-- **Expected rebase after Slice 24 merges (merge order 24 → 26 → 25):**
-  - `config.ts`: if 24 appended a `// --- Slice 24: … ---` block at the same spot, both hunks append there.
-    Keep 24's block first, then 26's.
-  - `AssistantChat.tsx`: 24 renders cards in the message list and changes the turn response handling.
-    26's hunks are the import block, one `useMemo` after `draft`, and `voice={voice}` on the `<Composer>` line.
-    Conflicts are limited to the import block (keep both). If 24 reformatted the `<Composer>` line, re-add `voice={voice}`.
-    Re-run `AssistantChat.voice.test.tsx`. Its fetch stub must match 24's response shape (`{ reply, proposals, history }`):
-    add `proposals: []` to the stub if 24 made it required.
-  - Meta plan: both add a log entry at the top of the progress log. Keep both, newest on top. Rows 24 and 26 are different lines.
-  - After the rebase: `flock /tmp/smart-lists-test-db.lock npm test`, lint and build again.
-- **Expected result in `Composer.tsx` after Slice 25 rebases on top (3-way):**
+  (temporary, net zero). All edits are small additive hunks (see *Shared-file touches*).
+- **Not touched:** `turn.ts`, `loop.ts`, `prompt.ts`, `registry.ts`, `history/**`, `llm/**`, the agent and apply
+  routes, `usePhotoAttachment`, `PhotoButton`, `Composer.module.css`.
+- **Contract deviation (small, path B only):** the OpenRouter transcription adapter lives in
+  `src/lib/agent/voice/openrouterTranscriber.ts`, not in `llm/openrouter.ts`. That file is a chat-message
+  adapter with a tool loop; the transcriber is audio-in/text-out. `OPENROUTER_BASE_URL` is a private
+  constant there (not exported), so the adapter duplicates it with a comment pointing at `llm/openrouter.ts`
+  (or exports it: a one-word change, now safe because no other slice is editing that file). Path A has no
+  such deviation.
+- **Resulting `Composer.tsx` after this slice:**
   ```tsx
   <div className={styles.composer}>
-    {photo && <PhotoButton … />}                          {/* Slice 25 — first */}
+    {photo && <PhotoButton {...photo} disabled={disabled} />}   {/* Slice 25 — first */}
     {voice && <MicButton voice={voice} disabled={disabled} />}  {/* Slice 26 — left of the textarea */}
     <textarea … />
     <button … aria-label="Senden" …>…</button>
   </div>
   ```
-  with `ComposerProps` carrying Slice 25's photo prop(s) and `voice?: MicButtonVoice` next to each other,
-  and both import lines. Slice 25 resolves the conflict (it merges last). `AssistantChat.voice.test.tsx`
-  asserts only the relative order of mic → textbox → Senden, so a photo button in front keeps it green.
+  `AssistantChat.voice.test.tsx` asserts the relative order photo → mic → textbox → Senden.
+- **Final check:** `flock /tmp/smart-lists-test-db.lock npm test`, lint and build once on the finished branch.

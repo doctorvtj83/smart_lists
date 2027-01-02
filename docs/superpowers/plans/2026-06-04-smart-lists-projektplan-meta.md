@@ -83,13 +83,13 @@ under the table). Each slice is working, tested software on its own.
 | 22 | **Catalog merge** | `mergeCatalogArticles` (one Serializable transaction: list rows repointed or combined by the Slice 17/20 rule, recipe lines combined, favourite and empty defaults carried over, duplicate deleted) and *„Zusammenführen mit…"* on the Katalog screen. No migration | [2026-12-30-slice-22-catalog-merge.md](2026-12-30-slice-22-catalog-merge.md) | ✅ Done / verified |
 | 22a | **A unit only with a quantity** | `unitForQuantity` enforced on every write path (`add_item`, `update_item`, recipe writers, the Slice 22 merge helpers); EINHEIT disabled without MENGE in both sheets, pre-filled when a MENGE is typed. **Two migrations:** a data cleanup (phase 1) and the CHECK constraints `list_items_/recipe_items_unit_requires_quantity` (phase 2) | [2026-12-31-slice-22a-unit-requires-quantity.md](2026-12-31-slice-22a-unit-requires-quantity.md) | ✅ Done / verified |
 | 23 | **Assistant foundation (text, read-only)** | Per-project chat „Assistent": provider port + OpenRouter adapter (`mistralai/mistral-5-nano`, a code constant), eight read tools, tool loop with round limit, history markers + chunked trimming, device-held conversation (12 h TTL, pending/resend, *Neuer Chat*, cleared on sign-out), content-free usage logging. Hidden without `OPENROUTER_APP_API_KEY`. No migration | [2026-12-31-slice-23-assistant-foundation.md](2026-12-31-slice-23-assistant-foundation.md) | ✅ Done / verified (UAT caveats in the log) |
-| 24 | **Assistant: proposals and apply** | Proposal tools, resolution and similarity, cards, `POST /agent/apply`, spelling corrections and merges as catalog cards ([agent design](../specs/2026-12-30-smart-lists-agent-design.md) §4–§5). **Also carries the five Slice 23 carry-overs** listed in the log entry of 2027-01-01 | [2027-01-01-slice-24-assistant-proposals-apply.md](2027-01-01-slice-24-assistant-proposals-apply.md) | 🟡 Implemented, consolidated PR #35 open; UAT caveats in the log |
-| 25 | **Assistant: photo input** | Spike on handwriting legibility, photo button, on-device downscale, IndexedDB pending photo (agent design §11) | [2027-01-01-slice-25-assistant-photo-input.md](2027-01-01-slice-25-assistant-photo-input.md) | 🟡 Implemented, PR open; **spike gate (b) failed at 1500 px — owner decides** (log entry) |
-| 26 | **Assistant: voice input** | Spike Web Speech API vs. server transcription, mic button filling the text field (agent design §11) | _to be created_ | ⬜ Open |
+| 24 | **Assistant: proposals and apply** | Proposal tools, resolution and similarity, cards, `POST /agent/apply`, spelling corrections and merges as catalog cards ([agent design](../specs/2026-12-30-smart-lists-agent-design.md) §4–§5). **Also carries the five Slice 23 carry-overs** listed in the log entry of 2027-01-01 | [2027-01-01-slice-24-assistant-proposals-apply.md](2027-01-01-slice-24-assistant-proposals-apply.md) | ✅ Merged (PR #35); UAT caveats in the log |
+| 25 | **Assistant: photo input** | Spike on handwriting legibility, photo button, on-device downscale, IndexedDB pending photo (agent design §11) | [2027-01-01-slice-25-assistant-photo-input.md](2027-01-01-slice-25-assistant-photo-input.md) | ✅ Merged (PR #36); **spike gate (b) failed at 1500 px — owner's follow-up decision open**; iPhone check (g) is the owner's (log entry) |
+| 26 | **Assistant: voice input** | Spike Web Speech API vs. server transcription, mic button filling the text field (agent design §11) | [2027-01-01-slice-26-assistant-voice-input.md](2027-01-01-slice-26-assistant-voice-input.md) | ⬜ Open (plan rebased onto `main` after 24 and 25; starts with an iPhone spike, owner starts it) |
 
 **Status legend:** ⬜ Open · 🟨 In progress · ✅ Done / verified unless the row includes an explicit caveat
 
-**Build order for what is left: Slice 24 → 25, and 26 (needs only 23)**, from the
+**Build order for what is left: Slice 26 only (24 and 25 are merged; it builds on both)**, from the
 [agent design](../specs/2026-12-30-smart-lists-agent-design.md) §11; Slice 16 (optional) only if real
 use asks for it. Slices 17–19 come from the
 [Recipes design](../specs/2026-09-13-smart-lists-recipes-design.md) (2026-09-13); see the note
@@ -365,6 +365,14 @@ When you have finished a slice, **before** the final commit do the following:
 > - **Inherited open items:** … (or "none")
 > - **Commit(s):** <hash(es)>
 > ```
+
+### 2027-01-02 — Slices 24 and 25 merged; Slice 26 plan rebased
+- **Delivered:** Slice 24 (PR #35) and Slice 25 (PR #36) are on `main` @ 375dda0. The Slice 26 plan was written for base 7a91099 and the order 24 → 26 → 25; it now targets current `main` with 26 last. Changes are in its "Rebase note" section: the mic goes after the photo button, `canSend` is untouched, the `config.ts` block follows Slice 25's, the `touch-targets` line follows Slice 24's, path B reuses `contentLengthExceeds`, and the mic has no negative margin. Spike and path decision unchanged.
+- **Tested:** documentation only; nothing run.
+- **Deviations from the plan:** none to Slice 26's scope.
+- **Follow-up decisions for later slices:** the Slice 25 spike-gate follow-up (stronger photo model / „nochmal lesen" / more samples) is still the owner's call. Slices 27/28 (catalog favorites, separate plan) also append to `touch-targets.test.ts`; keep both lines.
+- **Inherited open items:** Slice 26 needs the owner's iPhone for its spike and the owner starts its implementation; Slice 25 check (g) after the merge.
+- **Commit(s):** see the docs PR.
 
 ### 2027-01-01 — Slice 25: Assistant, photo input — 🟡 Implemented, PR open (spike gate (b) failed at 1500 px)
 - **Delivered:** one photo per message: photo button in the composer, on-device downscale (longest edge 1500 px, JPEG quality ladder 0.8/0.65/0.5, cap 1 500 000 chars), pending photo in IndexedDB until the turn is answered (bounded save, 12 h TTL, orphan deletion, cleared on sign-out), image part on every model call of the turn, fixed history marker afterwards (history stays string-only, device store stays `v1`), server validation (`Foto ungültig` 400 / `Foto zu groß` 413, images in `history` refused), photo-only messages, prompt rules. `MAX_REQUEST_BYTES` 512 KiB → 2 MiB (calculation in `config.ts`); `MAX_APPLY_REQUEST_BYTES` decoupled and pinned at 512 KiB. No migration.
