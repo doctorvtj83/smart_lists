@@ -9,6 +9,7 @@ import { getRecipeTool, getRecipesTool } from "./recipes";
 import { recentListsTool } from "./recentLists";
 import { proposeAddEntriesTool } from "./proposeAddEntries";
 import { proposeCatalogChangesTool } from "./proposeCatalogChanges";
+import { proposeFavoritesTool } from "./proposeFavorites";
 import { proposeNewListTool } from "./proposeNewList";
 import { proposeRecipeTool } from "./proposeRecipe";
 import { suggestionsTool } from "./suggestions";
@@ -40,6 +41,9 @@ export const ALL_TOOLS: AgentTool[] = [
   proposeAddEntriesTool,
   proposeRecipeTool,
   proposeCatalogChangesTool,
+  // Slice 28: appended LAST again, so every earlier definition keeps its byte position (cache prefix).
+  // Available with recipes on AND off: favorites do not depend on the recipe feature.
+  proposeFavoritesTool,
 ] as AgentTool[];
 
 /** The tools the model may use in this project: the recipe tools only while recipes are on. */
