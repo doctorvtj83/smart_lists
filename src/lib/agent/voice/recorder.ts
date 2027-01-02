@@ -112,8 +112,9 @@ export function createRecorderInput(options: {
         if (recorder && recorder.state !== "inactive") {
           recorder.stop();
         } else if (!recorder) {
-          // Stopped before the stream arrived: nothing was recorded. finish() releases the late
-          // stream on arrival (see below), so just report "no speech".
+          // Stopped before the stream arrived: nothing was recorded. The getUserMedia success branch
+          // (below) releases the late stream on arrival because `ended` is true by then, so just
+          // report "no speech".
           fail("no-speech");
         }
       };
@@ -124,6 +125,12 @@ export function createRecorderInput(options: {
         release(); // mic off as soon as recording is over, before the network round trip
         const audio = new Blob(chunks, { type: recorder?.mimeType ?? "" });
         chunks = [];
+        // An empty recording (no data chunks) would be rejected by the route as a 400 and shown as
+        // "unavailable"; it is really silence, so report "no-speech" without a network call.
+        if (audio.size === 0) {
+          fail("no-speech");
+          return;
+        }
         handlers.onState("transcribing");
         options.transcribe(audio).then(
           (text) => {
@@ -142,7 +149,8 @@ export function createRecorderInput(options: {
 
       handlers.onState("listening");
 
-      // Failing synchronously (no API) is still reported asynchronously-safe: by contract.
+      // No API at all: onError and onState("idle") fire synchronously inside start(), before it
+      // returns a session. The UI tolerates this (MicButton's `ended` guard drops the dead session).
       if (!env.mediaDevices || !env.MediaRecorder) {
         fail("unavailable");
         return { stop() {}, cancel() {} };

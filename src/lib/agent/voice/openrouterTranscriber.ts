@@ -83,6 +83,9 @@ export function createOpenRouterTranscriber(env: AgentEnv, fetchImpl: typeof fet
       }
       // "" is valid (silence); a missing or non-string text means the answer is not what we expect.
       if (typeof data?.text !== "string") throw new LlmUnavailableError("Transcription answer had no text");
+      // Coerces a provider usage field to a number: the provider may omit `usage` (or a field), so
+      // anything that is not a number becomes 0. Why: token counts feed the log only, and a missing
+      // count must never fail an otherwise successful transcription.
       const num = (v: unknown) => (typeof v === "number" ? v : 0);
       const result: TranscribeResult = {
         text: data.text,

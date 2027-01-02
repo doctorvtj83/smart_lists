@@ -33,6 +33,11 @@ export class FakeTranscriber implements Transcriber {
 
   constructor(private readonly script: Array<string | Error>) {}
 
+  /**
+   * Records the call (size and type only), then plays the next script entry: a string is returned
+   * as the transcript, an Error is thrown. Why: tests script provider success and failure without a
+   * network and can assert that a rejected request never reached the transcriber.
+   */
   async transcribe(input: { audio: Uint8Array; mimeType: string }): Promise<TranscribeResult> {
     this.calls.push({ bytes: input.audio.byteLength, mimeType: input.mimeType });
     const step = this.script[this.next++];

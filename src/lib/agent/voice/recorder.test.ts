@@ -222,6 +222,41 @@ describe("createRecorderInput", () => {
     expect(b.states).toEqual(["listening", "transcribing", "idle"]);
   });
 
+  it("treats an empty recording as no-speech without calling transcribe", async () => {
+    const transcribe = vi.fn(async () => "x");
+    const { gum, input, errors, handlers } = setup(transcribe);
+    // A recorder that yields no audio data at all: a 0-byte Blob must never be posted.
+    const originalStop = FakeRecorder.prototype.stop;
+    FakeRecorder.prototype.stop = function (this: FakeRecorder) {
+      if (this.state === "inactive") return;
+      this.state = "inactive";
+      this.onstop?.();
+    };
+    try {
+      const session = input.start(handlers);
+      gum.resolve(new FakeStream());
+      await flush();
+      session.stop();
+      await flush();
+    } finally {
+      FakeRecorder.prototype.stop = originalStop;
+    }
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(errors).toEqual(["no-speech"]);
+  });
+
+  it("stop() before the stream arrives reports no-speech and releases the late stream", async () => {
+    const { gum, input, errors, handlers } = setup(async () => "x");
+    const session = input.start(handlers);
+    session.stop();
+    expect(errors).toEqual(["no-speech"]);
+    const stream = new FakeStream();
+    gum.resolve(stream);
+    await flush();
+    stream.tracks.forEach((t) => expect(t.stop).toHaveBeenCalled());
+    expect(FakeRecorder.instances).toHaveLength(0);
+  });
+
   it("stops by itself after VOICE_MAX_RECORDING_MS", async () => {
     vi.useFakeTimers();
     const transcribe = vi.fn(async () => "fertig");

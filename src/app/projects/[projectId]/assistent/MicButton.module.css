@@ -31,7 +31,7 @@
   cursor: default;
 }
 
-/* Recording: the filled accent circle tells the user the microphone is live. */
+/* Recording: the filled danger-colored (red) circle tells the user the microphone is live. */
 .listening {
   color: var(--color-on-accent);
   background: var(--color-danger);

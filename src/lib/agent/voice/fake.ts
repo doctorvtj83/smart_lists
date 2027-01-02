@@ -28,10 +28,19 @@ export class FakeVoiceInput implements VoiceInput {
 
   constructor(private readonly supported = true) {}
 
+  /**
+   * Reports the support flag given to the constructor. Why: lets a test render the "unsupported"
+   * case (mic hidden) without touching any browser API.
+   */
   isSupported(): boolean {
     return this.supported;
   }
 
+  /**
+   * Starts a fake session: counts it, remembers its handlers for the drivers below and reports
+   * "listening" like a real backend. Why: the test drives the session by hand afterwards, and the
+   * counters let assertions prove how many sessions started, stopped or were cancelled.
+   */
   start(handlers: VoiceHandlers): VoiceSession {
     this.started += 1;
     this.handlers = handlers;

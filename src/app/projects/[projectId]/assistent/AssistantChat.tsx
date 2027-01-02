@@ -115,6 +115,10 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
   const [display, setDisplay] = useState<DisplayMessage[]>([]);
   const [history, setHistory] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
+  // Bumped by discard() (*Neuer Chat*). The composer stays mounted and enabled across a discard, so
+  // neither of MicButton's other cancel paths (disabled turning true, unmount) fires; a new `voice`
+  // object (memo dep below) is what tells MicButton to end a running dictation.
+  const [voiceEpoch, setVoiceEpoch] = useState(0);
   // Slice 26: voice input for the composer. Memoised so the backend (and MicButton's effects) stay
   // stable across renders. The functional setDraft update means a transcript is appended to the
   // CURRENT text and never overwrites what the user typed while listening. send() needs no change:
@@ -125,7 +129,9 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
       onTranscript: (text) => setDraft((current) => appendTranscript(current, text)),
     }),
     // setDraft is stable (a state setter); listed because the React Compiler lint requires the inferred deps.
-    [projectId, setDraft],
+    // voiceEpoch is intentionally a dep without being read: bumping it yields a fresh voice object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projectId, setDraft, voiceEpoch],
   );
   // The message in flight, shown as a bubble until its answer arrives. null = idle.
   const [pendingText, setPendingText] = useState<string | null>(null);
@@ -365,6 +371,8 @@ export function AssistantChat({ projectId, userId }: AssistantChatProps) {
     latest.current = { display: [], history: [], pending: null };
     applying.current.clear();
     setDraft("");
+    // End a running dictation: a late transcript must not land in the fresh draft (see voiceEpoch).
+    setVoiceEpoch((epoch) => epoch + 1);
     setFailure(null);
     setConfirmOpen(false);
     photo.discard();

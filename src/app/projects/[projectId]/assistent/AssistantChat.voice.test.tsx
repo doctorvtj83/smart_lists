@@ -97,6 +97,26 @@ describe("AssistantChat with voice input", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("ends a running dictation when Neuer Chat is confirmed", async () => {
+    // Regression (final review): the composer stays mounted and enabled across "Neuer Chat", so
+    // neither the disabled nor the unmount cancel path ran and the mic stayed live.
+    vi.stubGlobal("fetch", vi.fn(async () => json({ reply: "ok", proposals: [], history: [] })));
+    renderChat();
+    const field = screen.getByRole("textbox", { name: "Nachricht" });
+    await userEvent.type(field, "Hallo");
+    await userEvent.click(screen.getByRole("button", { name: "Senden" }));
+    await screen.findByText("ok");
+    // A conversation exists now, so the header offers "Neuer Chat".
+    await userEvent.click(screen.getByRole("button", { name: "Spracheingabe" }));
+    expect(mocks.fake.started).toBe(1);
+    await userEvent.click(screen.getByRole("button", { name: "Neuer Chat" }));
+    await userEvent.click(screen.getByRole("button", { name: /Chat verwerfen/ }));
+    expect(mocks.fake.cancels).toBe(1);
+    // A late transcript lands nowhere: the fresh draft stays empty.
+    act(() => mocks.fake.emitTranscript("zu spät"));
+    expect(field).toHaveValue("");
+  });
+
   it("hides the mic where voice is unsupported", () => {
     mocks.fake = new FakeVoiceInput(false);
     vi.stubGlobal("fetch", vi.fn());

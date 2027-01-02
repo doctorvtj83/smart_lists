@@ -64,8 +64,19 @@ export function MicButton({ voice, disabled }: { voice: MicButtonVoice; disabled
     if (disabled) cancelRunning();
   }, [disabled]);
 
-  // Cancel on unmount (leaving the screen, "Neuer Chat"): releases the microphone.
-  useEffect(() => cancelRunning, []);
+  // A stale error message must not linger while a message goes out: clear it when `disabled` turns
+  // true. Done as "adjust state during render" (React's documented pattern for state derived from a
+  // prop change) instead of an effect, which the React Compiler lint rejects as a cascading render.
+  const [wasDisabled, setWasDisabled] = useState(disabled);
+  if (wasDisabled !== disabled) {
+    setWasDisabled(disabled);
+    if (disabled) setError(null);
+  }
+
+  // Cancel on unmount (leaving the screen) AND whenever `voice` is replaced: the effect's cleanup runs
+  // in both cases. AssistantChat creates a new voice object on "Neuer Chat" (the composer stays mounted
+  // then, so unmount alone would miss it) and on a projectId change. Releases the microphone.
+  useEffect(() => cancelRunning, [voice]);
 
   /** One tap: stop a listening session, or start a new one. */
   const onTap = () => {

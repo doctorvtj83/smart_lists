@@ -60,6 +60,15 @@ describe("MicButton", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("clears the error message when the composer becomes disabled (a message is being sent)", async () => {
+    const { fake, view, ui } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Spracheingabe" }));
+    act(() => fake.emitError("no-speech"));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    view.rerender(ui(true));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("is disabled while transcribing", async () => {
     const { fake } = setup();
     await userEvent.click(screen.getByRole("button", { name: "Spracheingabe" }));
