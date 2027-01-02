@@ -83,6 +83,12 @@ const CONTROLS: Array<{ file: string; selector: string }> = [
   { file: "src/app/lists/[listId]/DeriveRecipeSheet.module.css", selector: ".rowLabel" },
   // The merge picker's candidate rows (Slice 22).
   { file: "src/app/projects/[projectId]/katalog/MergeArticleSheet.module.css", selector: ".candidate" },
+  // The Katalog row's star and add buttons and the add-to-list picker rows (Slice 27).
+  { file: "src/app/projects/[projectId]/katalog/CatalogBrowser.module.css", selector: ".star" },
+  { file: "src/app/projects/[projectId]/katalog/CatalogBrowser.module.css", selector: ".add" },
+  { file: "src/app/projects/[projectId]/katalog/CatalogBrowser.module.css", selector: ".bannerAction" },
+  { file: "src/app/projects/[projectId]/katalog/AddToListSheet.module.css", selector: ".list" },
+  { file: "src/app/projects/[projectId]/katalog/AddToListSheet.module.css", selector: ".emptyAction" },
   // The assistant's send button and its banner action (Slice 23).
   { file: "src/app/projects/[projectId]/assistent/Composer.module.css", selector: ".send" },
   { file: "src/app/projects/[projectId]/assistent/AssistantChat.module.css", selector: ".bannerAction" },

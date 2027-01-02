@@ -225,6 +225,7 @@ export default async function CatalogPage({ params }: Props) {
           setFavoriteAction={setFavoriteAction}
           addToListAction={addToListAction}
           openLists={openLists}
+          projectId={projectId}
         />
       </main>
     </>

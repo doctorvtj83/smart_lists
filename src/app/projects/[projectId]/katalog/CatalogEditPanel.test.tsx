@@ -32,6 +32,7 @@ function renderPanel(overrides: Partial<Parameters<typeof CatalogEditPanel>[0]> 
     mergeCandidates: [other],
     onConfirmMerge: vi.fn(),
     onCancel: vi.fn(),
+    onToggleFavorite: vi.fn(),
     labels: recipeLabels({ recipeLabelSingular: "Rezept", recipeLabelPlural: "Rezepte" }),
     ...overrides,
   };
@@ -147,5 +148,29 @@ describe("CatalogEditPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: /Quark/ }));
     await userEvent.click(screen.getByRole("button", { name: /verschwindet aus dem Katalog/ }));
     expect(props.onConfirmMerge).toHaveBeenCalledWith(other.id);
+  });
+
+  // Slice 27: the star lives in the panel too, as a switch independent of the save form.
+  it("shows the favorite state as a switch and reports a tap", async () => {
+    const { props } = renderPanel({ article: { ...article, isFavorite: true } });
+
+    const toggle = screen.getByRole("switch", { name: "Favorit" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(toggle);
+
+    expect(props.onToggleFavorite).toHaveBeenCalledTimes(1);
+    // A switch tap is its own action: it must not submit the edit form.
+    expect(props.formAction).not.toHaveBeenCalled();
+  });
+
+  it("does not carry the favorite state in the saved form", async () => {
+    const formAction = vi.fn();
+    renderPanel({ formAction });
+
+    await userEvent.click(screen.getByRole("button", { name: "Speichern" }));
+
+    expect(formAction).toHaveBeenCalledTimes(1);
+    const formData = formAction.mock.calls[0][0] as FormData;
+    expect([...formData.keys()].sort()).toEqual(["catalogItemId", "category", "intent", "name", "unit"]);
   });
 });
