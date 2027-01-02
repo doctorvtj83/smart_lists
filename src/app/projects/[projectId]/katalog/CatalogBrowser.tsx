@@ -10,8 +10,14 @@ import type { CatalogArticle } from "@/lib/catalog/manage";
 import { normalizeName } from "@/lib/catalog/normalize";
 import { formatArticleDefaults } from "@/lib/format/plural";
 import type { RecipeLabels } from "@/lib/recipes/labels";
+import type { ActiveListSummary } from "@/lib/lists/summaries";
 import { CatalogEditPanel } from "./CatalogEditPanel";
-import { CATALOG_FORM_IDLE, type CatalogFormState } from "./formState";
+import {
+  CATALOG_FORM_IDLE,
+  type AddToListResult,
+  type CatalogFormState,
+  type FavoriteActionResult,
+} from "./formState";
 import styles from "./CatalogBrowser.module.css";
 
 /** Both Server Actions have the useActionState signature. */
@@ -24,6 +30,11 @@ type CatalogBrowserProps = {
   labels: RecipeLabels;
   createAction: CatalogAction;
   editAction: CatalogAction;
+  // Task 4 wires these three into the star and the add-to-list sheet and makes them required;
+  // they are optional and unused until then so this file keeps compiling between tasks.
+  setFavoriteAction?: (catalogItemId: string, favorite: boolean) => Promise<FavoriteActionResult>;
+  addToListAction?: (catalogItemId: string, listId: string, itemId: string) => Promise<AddToListResult>;
+  openLists?: ActiveListSummary[];
 };
 
 /**
