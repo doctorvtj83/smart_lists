@@ -179,6 +179,19 @@ export const PHOTO_JPEG_QUALITIES: readonly number[] = [0.8, 0.65, 0.5];
  */
 export const PHOTO_MAX_DATA_URL_CHARS = 1_500_000;
 
+// --- Slice 26: voice input ---
+
+/**
+ * The language the speech is transcribed in (decision A12). The product is German, and naming the
+ * language up front avoids the recogniser guessing wrong on short phrases like article names.
+ */
+export const VOICE_LANG = "de-DE";
+/**
+ * A recording stops by itself after this long (open decision 4). Bounds the audio size (a minute is
+ * well below the upload limit) and protects against a mic left open by accident.
+ */
+export const VOICE_MAX_RECORDING_MS = 60_000;
+
 // ---------------------------------------------------------------------------
 // Environment
 // ---------------------------------------------------------------------------
