@@ -1,0 +1,76 @@
+/* Slice 27: there is no handoff screen for „Zu Liste hinzufügen", so this sheet is assembled from
+   the existing tokens, mirroring the Katalog row and the project screen's list row („5 offen"). */
+
+/* The article name under the sheet title — secondary weight, so the title stays the headline. */
+.subtitle {
+  font-size: 13.5px;
+  color: var(--color-text-tertiary);
+  margin-top: 4px;
+  margin-bottom: 8px;
+}
+
+/* A long project (many open lists) scrolls inside the sheet so Abbrechen stays reachable. */
+.lists {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+/* Tap target: 44px, see src/test/touch-targets.test.ts. Name left, count right — the same split
+   as the project screen's RowLink, drawn as a flat hairline row like the Katalog. */
+.list {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 2px;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--color-hairline-weak);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* While one add is in flight every row is disabled; dimming says so without a spinner overlay. */
+.list:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.listName {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 12px muted, like the project screen's open counter (handoff 3e). */
+.openCount {
+  flex: none;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* The empty state's link, styled like the home screen's „Projekt anlegen" action. */
+.emptyAction {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--color-accent);
+  padding: 0 8px;
+}
+
+.cancel {
+  margin-top: 12px;
+}

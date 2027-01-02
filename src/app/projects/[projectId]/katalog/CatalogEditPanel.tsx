@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmSheet } from "@/components/ui/ConfirmSheet";
 import { TextField } from "@/components/ui/TextField";
+import { Toggle } from "@/components/ui/Toggle";
 import { MergeArticleSheet } from "./MergeArticleSheet";
 import type { CatalogArticle } from "@/lib/catalog/manage";
 import { formatUsedInLists, formatUsedInRecipes } from "@/lib/format/plural";
@@ -25,6 +26,12 @@ type CatalogEditPanelProps = {
   /** Fires the merge action once the user confirmed the chosen survivor. */
   onConfirmMerge: (intoId: string) => void;
   onCancel: () => void;
+  /**
+   * Slice 27: flips the article's favorite flag. Its own action, fired immediately — the panel's
+   * save form never carries the flag, so renaming and starring cannot interfere (spec §2.1).
+   * The caller (CatalogBrowser) computes the next value from its optimistic state.
+   */
+  onToggleFavorite: () => void;
 };
 
 /**
@@ -48,6 +55,7 @@ export function CatalogEditPanel({
   mergeCandidates,
   onConfirmMerge,
   onCancel,
+  onToggleFavorite,
 }: CatalogEditPanelProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   // The merge picker's visibility; the picker/confirmation steps are its own state.
@@ -63,6 +71,21 @@ export function CatalogEditPanel({
     // depends on stylesheet injection order, which Next.js does not guarantee.
     // The surface is therefore drawn here, deliberately and once.
     <div className={styles.panel}>
+      {/* The „Favorit" row sits ABOVE (outside) the <form>: a switch is a type="button", so it
+          would not submit anyway, but keeping it outside also guarantees it never lands in the
+          FormData — the save action must not learn about favorites at all. */}
+      <div className={styles.favoriteRow}>
+        <span className={styles.favoriteLabel} aria-hidden="true">
+          Favorit
+        </span>
+        <Toggle
+          checked={article.isFavorite}
+          // The Toggle hands over the next value, but the caller owns the flip (it reads the
+          // optimistic state), so the value is deliberately ignored here.
+          onChange={() => onToggleFavorite()}
+          label="Favorit"
+        />
+      </div>
       <form action={formAction} className={styles.form}>
         {/* The action is a POST endpoint of its own — it must learn its target
             from the payload, never from component state. */}

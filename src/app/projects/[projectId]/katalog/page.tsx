@@ -11,12 +11,25 @@ import {
   updateCatalogArticle,
 } from "@/lib/catalog/manage";
 import { mergeCatalogArticles } from "@/lib/catalog/mergeArticles";
+import { addArticleToList } from "@/lib/catalog/addToList";
+import {
+  addToListErrorResult,
+  addToListSuccessResult,
+  favoriteErrorResult,
+} from "@/lib/catalog/actionResults";
+import { setFavorite } from "@/lib/favorites/favorites";
+import { listActiveListSummaries } from "@/lib/lists/summaries";
 import { formatArticleCount } from "@/lib/format/plural";
 import { DrawerTrigger } from "@/components/nav/DrawerTrigger";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { recipeLabels } from "@/lib/recipes/labels";
 import { CatalogBrowser } from "./CatalogBrowser";
-import { CATALOG_FORM_IDLE, type CatalogFormState } from "./formState";
+import {
+  CATALOG_FORM_IDLE,
+  type AddToListResult,
+  type CatalogFormState,
+  type FavoriteActionResult,
+} from "./formState";
 import styles from "./page.module.css";
 
 // Next.js 16: dynamic route params are a Promise in server components.
@@ -59,7 +72,11 @@ export default async function CatalogPage({ params }: Props) {
     redirect("/projects");
   }
 
-  const articles = await listCatalog(prisma, projectId);
+  // openLists feeds the „zur Liste hinzufügen" sheet: only active lists can take an article.
+  const [articles, openLists] = await Promise.all([
+    listCatalog(prisma, projectId),
+    listActiveListSummaries(prisma, projectId),
+  ]);
   // The delete guard's reason line names the feature the way this project names it, so the screen
   // needs the labels even when recipes are switched off — a disabled feature's recipes still block.
   const project = await prisma.project.findUnique({
@@ -142,6 +159,57 @@ export default async function CatalogPage({ params }: Props) {
     }
   }
 
+  /**
+   * Star tap: marks/unmarks a catalog article as project favorite. Called directly (not via
+   * useActionState) because the star has no form; it returns its error instead of throwing so
+   * the browser can show it and roll back its optimistic star. Same guard as the actions above.
+   */
+  async function setFavoriteAction(
+    catalogItemId: string,
+    favorite: boolean,
+  ): Promise<FavoriteActionResult> {
+    "use server";
+    const s = await auth();
+    await requireMembership(prisma, projectId, s!.user.id);
+    try {
+      await setFavorite(prisma, { projectId, catalogItemId, favorite });
+    } catch (error) {
+      return favoriteErrorResult(error);
+    }
+    // The Favoriten screen lists the same flag, so both screens must re-read.
+    revalidatePath(`/projects/${projectId}/katalog`);
+    revalidatePath(`/projects/${projectId}/favoriten`);
+    return { ok: true };
+  }
+
+  /**
+   * Adds a catalog article to an open list. `itemId` is client-generated (stable-UUID
+   * principle) so a retried request stays idempotent. A vanished/completed list comes back as
+   * listGone so the sheet can drop the row.
+   */
+  async function addToListAction(
+    catalogItemId: string,
+    listId: string,
+    itemId: string,
+  ): Promise<AddToListResult> {
+    "use server";
+    const s = await auth();
+    await requireMembership(prisma, projectId, s!.user.id);
+    let result: AddToListResult;
+    try {
+      const done = await addArticleToList(prisma, { projectId, catalogItemId, listId, itemId });
+      result = addToListSuccessResult(listId, done);
+    } catch (error) {
+      // Revalidate on the error path too: after `listGone` the cached openLists still contains
+      // the dead list and it would reappear when the sheet is reopened.
+      revalidatePath(`/projects/${projectId}/katalog`);
+      return addToListErrorResult(error);
+    }
+    revalidatePath(`/projects/${projectId}/katalog`);
+    revalidatePath(`/lists/${listId}`);
+    return result;
+  }
+
   return (
     <>
       <PageHeader
@@ -157,6 +225,10 @@ export default async function CatalogPage({ params }: Props) {
           labels={recipeLabels(project!)}
           createAction={createArticleAction}
           editAction={editArticleAction}
+          setFavoriteAction={setFavoriteAction}
+          addToListAction={addToListAction}
+          openLists={openLists}
+          projectId={projectId}
         />
       </main>
     </>

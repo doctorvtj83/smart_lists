@@ -47,18 +47,30 @@
   flex-direction: column;
 }
 
+/* Slice 27: the row is now three sibling buttons (edit, star, add), so the hairline divider
+   moved from the button to this wrapper.
+   Width budget at 375px (content padding 16px each side, handoff screen 8): 343px row
+   − 2 × 44px buttons − 10px gap − 17px chevron ≈ 228px for the name, which fits ~25
+   characters at 14.5px/600 before the ellipsis kicks in. The chevron therefore stays. */
+.item {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--color-hairline-weak);
+}
+
 /* Dense row: 50–300 articles have to stay scannable, so the row is a hairline
    divider and two lines of text, never a card. */
 .row {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  /* flex: 1 instead of width: 100% — the star and add buttons take their fixed share. */
+  flex: 1;
+  min-width: 0;
   min-height: 44px;
   padding: 11px 2px;
   background: none;
   border: none;
-  border-bottom: 1px solid var(--color-hairline-weak);
   text-align: left;
   cursor: pointer;
 }
@@ -90,6 +102,73 @@
 .chevron {
   color: var(--color-control-border);
   flex: none;
+}
+
+/* Slice 27: the star and add buttons. The glyph is 18px, the button itself is the full 44×44
+   tap target (src/test/touch-targets.test.ts). Muted until active, like the chevron's weight. */
+/* Two separate rules rather than one `.star, .add` group: touch-targets.test.ts looks each
+   selector up on its own, and a grouped selector would hide `.star` from that check. */
+.star {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text-muted);
+}
+
+.add {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--color-accent);
+}
+
+/* A favorite: the star is filled and drawn in the accent colour (spec §2.1). Lucide draws an
+   outline, so the fill comes from CSS — Icon has no fill prop on purpose (one stroke style). */
+.star[data-favorite="true"] {
+  color: var(--color-accent);
+}
+
+.star[data-favorite="true"] svg {
+  fill: currentColor;
+}
+
+/* The merge detail goes on its own line under the banner's main sentence. */
+.bannerDetail {
+  display: block;
+}
+
+/* „Liste öffnen": a text link inside the banner with the ::after hit-area expander (same shape
+   as the assistant's banner action), so the drawn text stays small but the tap target is 44px. */
+.bannerAction {
+  position: relative;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+
+.bannerAction::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  height: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 .noHits {

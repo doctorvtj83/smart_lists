@@ -30,3 +30,24 @@ export const CATALOG_FORM_IDLE: CatalogFormState = {
   createdId: null,
   articleId: null,
 };
+
+/**
+ * Result of the „Favorit" star action. A plain union (not CatalogFormState) because the
+ * star has no inline field to paint an error on — the browser shows it as a banner.
+ */
+export type FavoriteActionResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Result of „zur Liste hinzufügen". `listGone` tells the sheet the chosen list is missing or
+ * already completed (404/409), so it can drop that row instead of offering a dead target.
+ * `mergeMessage` is the „Zu X addiert → Y" banner text, or null when nothing was summed.
+ */
+export type AddToListResult =
+  | {
+      ok: true;
+      listId: string;
+      listName: string;
+      outcome: "added" | "merged";
+      mergeMessage: string | null;
+    }
+  | { ok: false; error: string; listGone: boolean };
