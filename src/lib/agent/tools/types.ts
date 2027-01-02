@@ -53,6 +53,7 @@ export interface AgentTool<A = unknown, R = unknown> {
    * Proposal tools only (Slice 24): splits the result into what the MODEL reads (`modelResult`, a
    * compact summary without the card's ids) and the card for the CLIENT (`proposal`). Read tools
    * leave it undefined and their whole result goes to the model as before.
+   * `proposal` may be null when the tool decided no card is needed (propose_favorites, nothing to do).
    */
-  toProposal?(result: R): { modelResult: unknown; proposal: Proposal };
+  toProposal?(result: R): { modelResult: unknown; proposal: Proposal | null };
 }

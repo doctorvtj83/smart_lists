@@ -21,6 +21,13 @@ describe("SYSTEM_PROMPT", () => {
     expect(SYSTEM_PROMPT).toContain("never change anything yourself");
   });
 
+  // Slice 28: favorites proposals; the phrases steer WHEN the model makes such a card.
+  it("states the favorites rules", () => {
+    for (const phrase of ["propose_favorites", "ONLY what the user asked", "no unprompted favorite cards"]) {
+      expect(SYSTEM_PROMPT).toContain(phrase);
+    }
+  });
+
   // Owner UAT: the English word „apply“ leaked into a German reply. The prompt pins the German UI
   // vocabulary and forbids the English verbs in user-facing text.
   it("pins the German card vocabulary and forbids English apply/discard", () => {

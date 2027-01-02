@@ -29,6 +29,15 @@ export interface ProposalLine {
   badge: LineBadge;
 }
 
+/** Why a favorites line is pre-switched off: nothing to do for it (spec §4.2). */
+export type FavoriteNote = "already_favorite" | "not_favorite" | null;
+
+/**
+ * One line of a favorites card: a ProposalLine whose quantity/unit/category are always null
+ * (a favorite is just an article), plus the reason it is pre-disabled, if any.
+ */
+export type FavoriteLine = ProposalLine & { note: FavoriteNote };
+
 /** One proposed catalog correction; the card shows its effect before the user confirms (A2). */
 export type CatalogChange =
   | { id: string; kind: "rename"; catalogItemId: string; fromName: string; newName: string; lists: number; recipes: number }
@@ -65,7 +74,10 @@ export type Proposal =
       changes: CatalogChange[];
       recipeLabelSingular: string;
       recipeLabelPlural: string;
-    });
+    })
+  // Why a separate kind and not a `catalog` change: a favorites card has per-line toggles and
+  // „neu"/„ähnlich" badges like an entries card, and catalog cards are capped at 5 changes.
+  | (ProposalBase & { kind: "favorites"; action: "add" | "remove"; lines: FavoriteLine[] });
 
 /** One entry of an apply request: the proposal line after the user's edits. */
 export interface ApplyEntry {
@@ -88,7 +100,8 @@ export type ApplyRequest =
   | { kind: "new_list"; proposalId: string; listId: string; name: string; entries: ApplyEntry[]; recipes: { recipeId: string; count: number }[] }
   | { kind: "add_entries"; proposalId: string; listId: string; entries: ApplyEntry[] }
   | { kind: "recipe"; proposalId: string; recipeId: string; name: string; lines: Omit<ApplyEntry, "itemId" | "category">[] }
-  | { kind: "catalog"; proposalId: string; changes: CatalogChangeRequest[] };
+  | { kind: "catalog"; proposalId: string; changes: CatalogChangeRequest[] }
+  | { kind: "favorites"; proposalId: string; action: "add" | "remove"; entries: { name: string; catalogItemId: string | null }[] };
 
 /** What a successful apply tells the card: where to go next (null for catalog cards). */
 export interface ApplyResult {

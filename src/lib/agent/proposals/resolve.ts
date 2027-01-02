@@ -6,7 +6,7 @@ import { countListsUsingArticle, countRecipesUsingArticle } from "@/lib/catalog/
 import { ApiError } from "@/lib/http/errors";
 import { ToolArgumentError } from "../tools/types";
 import { bestSimilar } from "./similarity";
-import type { CatalogChange, CatalogChangeRequest, ProposalLine } from "./types";
+import type { CatalogChange, CatalogChangeRequest, FavoriteLine, ProposalLine } from "./types";
 
 /**
  * Resolution: turns the model's free-text lines into catalog-aware proposal lines (spec §4, A9).
@@ -118,6 +118,65 @@ export function resolveLines(
           : { kind: "new" },
     };
   });
+}
+
+/**
+ * Resolves the model's favorite names into favorites-card lines (spec §4.2).
+ *
+ * Why a dedicated function and not resolveLines: favorites carry no quantity/unit/category, need a
+ * `note` for lines that are already in the wanted state, and „remove" must never invent articles.
+ * - names are de-duplicated on their normalised form (first wins), so „Milch"/„milch" is one line;
+ * - add: exact match → existing, else closest similar → „ähnlich" (NOT linked), else „neu";
+ * - remove: only existing articles become lines; everything else goes to `dropped` so the model
+ *   can be told why the name vanished. A near-miss is dropped too — a removal must be explicit.
+ * `favoriteIds` are the catalog ids that are favorites now; `newId` is injected like in resolveLines.
+ */
+export function resolveFavoriteLines(
+  names: string[],
+  action: "add" | "remove",
+  index: CatalogIndex,
+  favoriteIds: ReadonlySet<string>,
+  opts: { newId: () => string },
+): { lines: FavoriteLine[]; dropped: string[] } {
+  const lines: FavoriteLine[] = [];
+  const dropped: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of names) {
+    const normalized = normalizeName(raw);
+    // Empty after normalising, or the same article typed twice: skip silently.
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    const typedName = raw.trim().replace(/\s+/g, " ");
+    const match = index.byNormalized.get(normalized);
+
+    if (action === "remove" && !match) {
+      dropped.push(typedName);
+      continue;
+    }
+    // Nothing to do when the article is already in the wanted state; the card pre-disables it.
+    const isFavorite = match ? favoriteIds.has(match.id) : false;
+    const note: FavoriteLine["note"] = !match
+      ? null
+      : action === "add"
+        ? isFavorite ? "already_favorite" : null
+        : isFavorite ? null : "not_favorite";
+    const similar = match ? null : bestSimilar(normalized, index.all);
+    lines.push({
+      id: opts.newId(),
+      name: match ? match.name : typedName,
+      catalogItemId: match ? match.id : null,
+      quantity: null,
+      unit: null,
+      category: null,
+      badge: match
+        ? { kind: "existing" }
+        : similar
+          ? { kind: "similar", catalogItemId: similar.id, name: similar.name }
+          : { kind: "new" },
+      note,
+    });
+  }
+  return { lines, dropped };
 }
 
 /**

@@ -57,3 +57,11 @@ describe("describeCatalogChange", () => {
     ).toBe("Milch: Einheit entfernt");
   });
 });
+
+describe("cardTitle — favorites", () => {
+  it("names add and remove cards", () => {
+    const base = { id: "p1", replaces: null, kind: "favorites" as const, lines: [] };
+    expect(cardTitle({ ...base, action: "add" })).toBe("Favoriten hinzufügen");
+    expect(cardTitle({ ...base, action: "remove" })).toBe("Favoriten entfernen");
+  });
+});

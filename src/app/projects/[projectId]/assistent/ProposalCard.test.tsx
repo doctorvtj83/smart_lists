@@ -173,4 +173,58 @@ describe("ProposalCard", () => {
     setup(cardOf(newList, { status }));
     expect(screen.getByRole("status").textContent).toContain(text);
   });
+
+  // --- favorites card (Slice 28) ---
+  const favorites: Proposal = {
+    ...base,
+    kind: "favorites",
+    action: "add",
+    lines: [
+      { ...line("f1", { name: "Hafermilch" }), note: null },
+      { ...line("f2", { name: "Quack", badge: { kind: "similar", catalogItemId: "c9", name: "Quark" } }), note: null },
+      { ...line("f3", { name: "Milch", catalogItemId: "c1", badge: { kind: "existing" } }), note: "already_favorite" },
+    ],
+  };
+
+  it("renders a favorites card: header, a toggle per line, badges and the pre-disabled note", () => {
+    setup(cardOf(favorites));
+    expect(screen.getByText("Favoriten hinzufügen")).toBeTruthy();
+    expect(screen.getAllByRole("switch")).toHaveLength(3);
+    expect(screen.getByText("neu")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ähnlich: Quark" })).toBeTruthy();
+    // The already-favorite line starts switched off and says why.
+    expect(screen.getByText("schon Favorit")).toBeTruthy();
+    expect((screen.getByRole("switch", { name: "Milch" }) as HTMLInputElement).checked ?? false).toBe(false);
+  });
+
+  it("shows „kein Favorit“ for a not_favorite line of a removal card", () => {
+    const removal: Proposal = {
+      ...base,
+      kind: "favorites",
+      action: "remove",
+      lines: [{ ...line("f1", { name: "Milch", badge: { kind: "existing" } }), note: "not_favorite" }],
+    };
+    setup(cardOf(removal));
+    expect(screen.getByText("Favoriten entfernen")).toBeTruthy();
+    expect(screen.getByText("kein Favorit")).toBeTruthy();
+  });
+
+  it("switches a similar favorites line and disables Übernehmen when nothing is left", () => {
+    const { onChange } = setup(cardOf(favorites));
+    fireEvent.click(screen.getByRole("button", { name: "ähnlich: Quark" }));
+    expect(onChange.mock.calls[0][0].switched).toEqual(["f2"]);
+    cleanup();
+    setup(cardOf(favorites, { disabled: ["f1", "f2", "f3"] }));
+    expect((screen.getByRole("button", { name: "Übernehmen" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("links to the favorites page after applying", () => {
+    setup(
+      cardOf(favorites, {
+        status: "applied",
+        result: { message: "ok", href: "/projects/pr1/favoriten", linkLabel: "Favoriten öffnen" },
+      } as Partial<CardState>),
+    );
+    expect(screen.getByRole("link", { name: "Favoriten öffnen" }).getAttribute("href")).toBe("/projects/pr1/favoriten");
+  });
 });

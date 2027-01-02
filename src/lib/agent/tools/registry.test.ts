@@ -26,7 +26,7 @@ describe("toolDefinitions", () => {
     expect(ALL_TOOLS.map((tool) => tool.definition.name)).toEqual([
       "get_project_overview", "get_recent_completed_lists", "get_suggestions", "search_catalog",
       "get_catalog", "get_list", "get_recipes", "get_recipe",
-      "propose_new_list", "propose_add_entries", "propose_recipe", "propose_catalog_changes",
+      "propose_new_list", "propose_add_entries", "propose_recipe", "propose_catalog_changes", "propose_favorites",
     ]);
     expect(toolDefinitions({ recipesEnabled: true }).map((d) => d.name)).toEqual([
       "get_project_overview",
@@ -41,6 +41,7 @@ describe("toolDefinitions", () => {
       "propose_add_entries",
       "propose_recipe",
       "propose_catalog_changes",
+      "propose_favorites",
     ]);
   });
 
@@ -55,6 +56,7 @@ describe("toolDefinitions", () => {
       "propose_new_list",
       "propose_add_entries",
       "propose_catalog_changes",
+      "propose_favorites",
     ]);
   });
 
@@ -204,5 +206,13 @@ describe("proposal tool results hide card ids from the model", () => {
       }
     }
     expect(kinds).toEqual(["new_list", "add_entries", "recipe", "catalog"]);
+  });
+  it("propose_favorites with nothing to do yields an outcome without a card (runToolCall)", async () => {
+    const outcome = await runToolCall(ctx, {
+      id: "c1", name: "propose_favorites", arguments: JSON.stringify({ action: "remove", names: ["Unbekannt"] }),
+    });
+    expect(outcome.proposal).toBeNull();
+    expect(outcome.summary).not.toBeNull();
+    expect(outcome.content).toContain("Nothing to do");
   });
 });

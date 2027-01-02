@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { resetDb } from "@/test/reset-db";
 import { proposeAddEntriesTool } from "./proposeAddEntries";
+import { proposeFavoritesTool } from "./proposeFavorites";
 import { proposeCatalogChangesTool } from "./proposeCatalogChanges";
 import { proposeNewListTool } from "./proposeNewList";
 import { proposeRecipeTool } from "./proposeRecipe";
@@ -267,5 +268,87 @@ describe("propose_catalog_changes", () => {
     const split = proposeCatalogChangesTool.toProposal?.(result);
     expect(split?.proposal).toBe(result.proposal);
     expect(split?.modelResult).toBe(result.forModel);
+  });
+});
+
+describe("propose_favorites", () => {
+  it("returns a favorites proposal with server-assigned uuids and writes nothing", async () => {
+    const before = await db.favorite.count();
+    const { proposal, forModel } = await call(proposeFavoritesTool, { names: ["Milch", "Tofu"] });
+    expect(proposal?.kind).toBe("favorites");
+    if (proposal?.kind !== "favorites") return;
+    expect(proposal.action).toBe("add");
+    expect(proposal.id).toMatch(UUID_RE);
+    expect(proposal.lines.every((l) => UUID_RE.test(l.id))).toBe(true);
+    expect(forModel.proposalId).toBe(proposal.id);
+    expect(await db.favorite.count()).toBe(before);
+  });
+
+  it("marks an existing favorite with a note but still proposes the other lines", async () => {
+    const milch = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Milch", normalizedName: "milch" } });
+    await db.favorite.create({ data: { projectId: ctx.projectId, catalogItemId: milch.id } });
+    const { proposal } = await call(proposeFavoritesTool, { names: ["Milch", "Tofu"] });
+    if (proposal?.kind !== "favorites") throw new Error("expected a favorites proposal");
+    expect(proposal.lines.find((l) => l.name === "Milch")?.note).toBe("already_favorite");
+    expect(proposal.lines.find((l) => l.name === "Tofu")?.note).toBeNull();
+  });
+
+  it("returns NO proposal when every line is already a favorite, and tells the model plainly", async () => {
+    const milch = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Milch", normalizedName: "milch" } });
+    await db.favorite.create({ data: { projectId: ctx.projectId, catalogItemId: milch.id } });
+    const result = await call(proposeFavoritesTool, { names: ["Milch"] });
+    expect(result.proposal).toBeNull();
+    expect(result.forModel.proposalId).toBeNull();
+    expect(JSON.stringify(result.forModel)).toContain("Nothing to do");
+    expect(proposeFavoritesTool.toProposal?.(result)?.proposal).toBeNull();
+    expect(typeof proposeFavoritesTool.marker(result)).toBe("string");
+  });
+
+  it("reports favorites lines with their own status, never „vorhanden“ for a not-yet-favorite article", async () => {
+    const milch = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Milch", normalizedName: "milch" } });
+    const brot = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Brot", normalizedName: "brot" } });
+    await db.favorite.create({ data: { projectId: ctx.projectId, catalogItemId: brot.id } });
+    const { forModel } = await call(proposeFavoritesTool, { names: ["Milch", "Brot", "Tofu"] });
+    const status = (n: string) => forModel.lines.find((l) => l.name === n)?.status;
+    expect(milch.id).toBeTruthy();
+    // Existing catalog article, not yet a favorite: must NOT read as „already there“.
+    expect(status("Milch")).toBe("im Katalog, wird Favorit");
+    expect(status("Brot")).toBe("schon Favorit");
+    expect(status("Tofu")).toBe("neu, wird angelegt und Favorit");
+    expect(JSON.stringify(forModel.lines)).not.toContain("vorhanden");
+  });
+
+  it("reports a favorites removal line as „Favorit, wird entfernt“", async () => {
+    const milch = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Milch", normalizedName: "milch" } });
+    const brot = await db.catalogItem.create({ data: { projectId: ctx.projectId, name: "Brot", normalizedName: "brot" } });
+    await db.favorite.create({ data: { projectId: ctx.projectId, catalogItemId: milch.id } });
+    const { forModel } = await call(proposeFavoritesTool, { action: "remove", names: ["Milch", "Brot"] });
+    expect(forModel.lines.find((l) => l.name === "Milch")?.status).toBe("Favorit, wird entfernt");
+    expect(forModel.lines.find((l) => l.name === "Brot")?.status).toBe("kein Favorit");
+    expect(brot.id).toBeTruthy();
+  });
+
+  it("reports a remove of a non-catalog name to the model and proposes no line for it", async () => {
+    const result = await call(proposeFavoritesTool, { action: "remove", names: ["Unbekannt"] });
+    expect(result.proposal).toBeNull();
+    expect(JSON.stringify(result.forModel)).toContain("Unbekannt");
+  });
+
+  it("rejects empty names, more than MAX_PROPOSAL_LINES names, non-arrays, long and non-string names, bad action", () => {
+    const parse = (raw: unknown) => () => proposeFavoritesTool.parseArgs(raw);
+    expect(parse({ names: [] })).toThrow(ToolArgumentError);
+    expect(parse({ names: Array.from({ length: MAX_PROPOSAL_LINES + 1 }, (_, i) => `A${i}`) })).toThrow(/at most/);
+    expect(parse({ names: "Milch" })).toThrow(/must be an array/);
+    expect(parse({ names: [1] })).toThrow(ToolArgumentError);
+    expect(parse({ names: ["x".repeat(500)] })).toThrow(ToolArgumentError);
+    expect(parse({ names: ["Milch"], action: "delete" })).toThrow(/add or remove/);
+    expect(proposeFavoritesTool.parseArgs({ names: ["Milch"] })).toMatchObject({ action: "add", replaces: null });
+  });
+
+  it("carries no member email or display name", async () => {
+    const { forModel } = await call(proposeFavoritesTool, { names: ["Milch"] });
+    const text = JSON.stringify(forModel);
+    expect(text).not.toContain("anna@example.com");
+    expect(text).not.toContain("Anna Beispiel");
   });
 });
